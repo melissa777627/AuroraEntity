@@ -8,7 +8,9 @@ export function renderToday(container) {
 
   const cotd = getCardOfDay();
   const drawn = cotd?.date === todayKey && cotd?.card;
-  const cotdText = drawn ? `วันนี้ได้ ${cotd.card.nameTH || cotd.card.name}` : 'ยังไม่ได้จั่วเลย';
+  const cotdText = drawn
+    ? `วันนี้ได้ ${cotd.card.nameTH || cotd.card.name}${cotd.entityName ? ` · ${cotd.entityName}อ่าน` : ''}`
+    : 'ยังไม่ได้จั่วเลย';
 
   const letter = letterStatus();
 

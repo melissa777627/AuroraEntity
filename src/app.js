@@ -193,7 +193,7 @@ async function render() {
       renderBackstage(main, parts[1]);
       break;
     case 'card-of-day':
-      renderCardOfDayPage(main);
+      renderCardOfDayPage(main, parts[1]);
       break;
     case 'shelf':
       renderShelf(main);
@@ -227,7 +227,7 @@ async function renderFixed() {
   if (!settings.apiKey && parts[0] !== 'settings') { location.hash = '#/settings'; return; }
 
   if (parts[0] === 'card-of-day') {
-    renderCardOfDayPage(main);
+    renderCardOfDayPage(main, parts[1]);
     updateSidebar(); updateMobileNav();
     return;
   }

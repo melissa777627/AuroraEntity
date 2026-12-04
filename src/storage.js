@@ -49,7 +49,20 @@ export function getLastReadingDate(entityId) {
 }
 
 export function getCardOfDay() { return get('card_of_day') || null; }
-export function saveCardOfDay(data) { set('card_of_day', data); }
+export function saveCardOfDay(data) {
+  set('card_of_day', data);
+  if (data?.date && data?.card) saveCardOfDayHistory(data);
+}
+
+// One entry per Thai date: which card, which พี่ read it, and the reading
+export function getCardOfDayHistory() { return get('card_of_day_history') || []; }
+function saveCardOfDayHistory(d) {
+  update('card_of_day_history', list => {
+    const arr = (list || []).filter(h => h.date !== d.date);
+    arr.push({ date: d.date, cardId: d.card.id, card: d.card, entityId: d.entityId || null, entityName: d.entityName || '', entityIcon: d.entityIcon || '', reading: d.reading || null });
+    return arr.sort((a, b) => a.date.localeCompare(b.date));
+  });
+}
 
 export function getDivineMessage() { return get('divine_message') || null; }
 export function saveDivineMessage(data) { set('divine_message', data); }

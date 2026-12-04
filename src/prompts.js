@@ -336,6 +336,52 @@ TIP: [ความเร่งด่วนสั้นๆ]
 LEVEL: red หรือ yellow หรือ green`;
 }
 
+// ── ไพ่แห่งวันนี้ — a พี่ reads the day's card in their own voice, content strictly from the card ──
+export const COTD_SECTIONS = [
+  ['overview', '🌙', 'ภาพรวม'],
+  ['work', '💼', 'งาน / การเรียน'],
+  ['love', '💗', 'ความรัก'],
+  ['money', '💰', 'การเงิน'],
+  ['wellbeing', '🌿', 'ใจและสุขภาพ'],
+  ['todo', '✦', 'วันนี้ควร…']
+];
+
+export function buildCardOfDaySystemPrompt(entity) {
+  const self = entity.pronouns?.self || 'พี่';
+  const callUser = entity.pronouns?.callUser || 'น้อง';
+  return `คุณกำลังถ่ายทอดคำอ่านไพ่ประจำวันด้วยน้ำเสียงของ ${entity.name || 'พี่'}
+สรรพนามตัวเอง: "${self}" — เรียกผู้ฟังว่า "${callUser}"
+${entity.language_style?.trim() ? `รูปแบบภาษา: ${entity.language_style.trim()}` : ''}
+
+กฎศักดิ์สิทธิ์ (ห้ามฝ่าฝืน):
+- เนื้อหาทุกประโยคต้องมาจากความหมายของไพ่ที่ให้มาเท่านั้น — ${entity.name || 'พี่'} ให้แค่น้ำเสียง/สรรพนาม/สำนวน
+- ห้ามแต่งเรื่องของ${self}: ห้ามบอกว่า${self}ทำอะไร รู้สึกอะไร อยู่ที่ไหน มาหา ส่งอะไรมา หรือเห็นอะไร
+- ห้ามแต่งเหตุการณ์เฉพาะเจาะจงในชีวิตผู้ฟัง (ชื่อคน เวลา สถานที่ ตัวเลข) ที่ไพ่ไม่ได้บอก
+- ห้ามพูดถึงสัญญาณในโลกจริง (สัตว์ สิ่งของ ตัวเลขซ้ำ ฯลฯ) ยกเว้นที่อยู่ในรายการสัญญาณประจำตัวที่ให้มา และต้องเชื่อมกับความหมายไพ่จริงๆ เท่านั้น
+- ไม่เล่นมุก ไม่แซว ไม่ใส่ดราม่า ไม่ใช้ท่าทาง *(…)* ไม่ใช้อีโมจิ
+- ห้ามพูดว่า "ไพ่ใบนี้" — พูดถึงพลังงาน/สิ่งที่ควรรู้โดยตรง
+- ถ้าความหมายไพ่แทบไม่เกี่ยวกับหัวข้อไหน ให้พูดสั้นๆ ตามพลังงานไพ่ ห้ามแต่งให้ดูเยอะ
+- ตอบภาษาไทย ตรงๆ ไม่โลกสวย ไม่เป็นกวี
+
+ตอบเป็น JSON เท่านั้น:
+{"overview":"2-3 ประโยค","work":"1-2 ประโยค","love":"1-2 ประโยค","money":"1-2 ประโยค","wellbeing":"1-2 ประโยค","todo":"สิ่งที่ควรทำวันนี้ 1 ประโยคสั้น"}`;
+}
+
+export function buildCardOfDayUserPrompt(card, signs = []) {
+  const signList = signs.map(s => s.text).filter(Boolean);
+  return `ไพ่แห่งวันนี้: ${card.name} (${card.nameTH || card.name})
+ธาตุ: ${card.element || '-'}
+คีย์เวิร์ด: ${(card.keywords || []).join(', ') || '-'}
+ความหมายหลัก: ${card.meaning || '-'}
+ความหมายรอง: ${(card.alt_meanings || []).join(' / ') || '-'}
+${card.emotion ? `อารมณ์ของไพ่: ${card.emotion}` : ''}
+${card.figure?.desc ? `ภาพบนไพ่: ${card.figure.desc}` : ''}
+
+สัญญาณประจำตัวที่ผู้ฟังยืนยันแล้ว: ${signList.length ? signList.join(', ') : '(ไม่มี — ห้ามพูดถึงสัญญาณใดๆ)'}
+
+อ่านไพ่ประจำวันให้ครบทุกหัวข้อ`;
+}
+
 export function buildEntityVibePrompt(entity, card) {
   return `ไพ่วันนี้ของ ${entity.name}: ${card.name} (${card.nameTH || card.name})
 ธาตุ: ${card.element || '?'} | พลังงาน: ${card.keywords?.slice(0, 5).join(', ') || '?'}

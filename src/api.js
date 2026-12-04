@@ -1,7 +1,7 @@
 import { getSettings, getNotebook, get as storeGet, set as storeSet } from './storage.js';
 import { buildDecodeSystemPrompt, buildDecodeUserPrompt, buildVoiceSystemPrompt, buildVoiceUserPrompt, validateDecode, buildTraitsPrompt } from './reading-prompts.js';
 import { buildPersona } from './prompts.js';
-import { buildEntitySystemPrompt, buildAnalysisSystemPrompt, buildUserPrompt, buildAnalysisUserPrompt, buildPatternSystemPrompt, buildPatternUserPrompt, buildManifestSystemPrompt, buildManifestLetterPrompt, buildCouncilPrompt, buildEntityVibePrompt, buildGrievanceSystemPrompt, buildGrievanceUserPrompt, buildGrievanceTonePrompt, buildOfferingSystemPrompt, buildOfferingUserPrompt, buildPostcardSystemPrompt, buildPostcardUserPrompt, buildGuessSystemPrompt, buildGuessUserPrompt, buildGuessReactionSystemPrompt, buildGuessReactionUserPrompt, buildActivitySystemPrompt, buildActivityUserPrompt, buildComfortSystemPrompt, buildComfortUserPrompt, buildBackstagePrompt, buildDailyQuestionPrompt, buildDailyQuestionFeedbackPrompt, buildPollQuestionPrompt, buildPollVotePrompt, buildPollReactionPrompt, buildMailboxSystemPrompt, buildMailboxUserPrompt, buildFavoritismPrompt, buildFavSummaryPrompt, buildMidnightChatPrompt, buildMidnightInteractiveSystemPrompt, buildMidnightReplyPrompt, buildHandcuffBickerPrompt, buildPollChaosPrompt, buildVetoGrumblePrompt, buildReportCardPrompt } from './prompts.js';
+import { buildEntitySystemPrompt, buildAnalysisSystemPrompt, buildUserPrompt, buildAnalysisUserPrompt, buildPatternSystemPrompt, buildPatternUserPrompt, buildManifestSystemPrompt, buildManifestLetterPrompt, buildCouncilPrompt, buildEntityVibePrompt, buildGrievanceSystemPrompt, buildGrievanceUserPrompt, buildGrievanceTonePrompt, buildOfferingSystemPrompt, buildOfferingUserPrompt, buildPostcardSystemPrompt, buildPostcardUserPrompt, buildGuessSystemPrompt, buildGuessUserPrompt, buildGuessReactionSystemPrompt, buildGuessReactionUserPrompt, buildActivitySystemPrompt, buildActivityUserPrompt, buildComfortSystemPrompt, buildComfortUserPrompt, buildBackstagePrompt, buildDailyQuestionPrompt, buildDailyQuestionFeedbackPrompt, buildPollQuestionPrompt, buildPollVotePrompt, buildPollReactionPrompt, buildMailboxSystemPrompt, buildMailboxUserPrompt, buildFavoritismPrompt, buildFavSummaryPrompt, buildMidnightChatPrompt, buildMidnightInteractiveSystemPrompt, buildMidnightReplyPrompt, buildHandcuffBickerPrompt, buildPollChaosPrompt, buildVetoGrumblePrompt, buildReportCardPrompt, buildCardOfDaySystemPrompt, buildCardOfDayUserPrompt, COTD_SECTIONS } from './prompts.js';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
@@ -232,22 +232,25 @@ export async function callVoice(entity, context, question, decode, prev = [], on
   throw new Error(`พี่ไม่ได้พูดออกมา (${why}) — กดลองอีกครั้งได้`);
 }
 
-export async function callCardOfDayMessage(card) {
-  const { key, model } = cfg();
-  const res = await fetch(`${BASE}/${model}:generateContent?key=${key}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: `คุณคือผู้อ่านพลังงานประจำวัน ตอบภาษาไทยเท่านั้น 2-3 ประโยคสั้น
-ห้ามพูดว่า "ไพ่ใบนี้" — พูดถึงพลังงานโดยตรง
-ไม่โลกสวย ไม่กวี — บอกตรงๆ ว่าวันนี้พลังงานนี้หมายความว่าอะไร ควรรับรู้/ระวัง/ทำอะไร` }] },
-      contents: [{ role: 'user', parts: [{ text: `พลังงานวันนี้: ${card.name} (${card.nameTH}) | ธาตุ: ${card.element} | พลังงาน: ${card.keywords?.join(', ')}` }] }],
-      generationConfig: { temperature: 0.7, maxOutputTokens: 600 }
-    })
-  });
-  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e?.error?.message || `API Error ${res.status}`); }
-  const data = await res.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+export async function callCardOfDayReading(entity, card, signs = []) {
+  const system = buildCardOfDaySystemPrompt(entity);
+  const user = buildCardOfDayUserPrompt(card, signs);
+  const parse = raw => {
+    const j = JSON.parse(raw.match(/\{[\s\S]*\}/)?.[0] || '{}');
+    const reading = {};
+    for (const [k] of COTD_SECTIONS) {
+      const v = typeof j[k] === 'string' ? j[k].trim() : '';
+      if (!v) throw new Error(`คำทำนายไม่ครบ (${k})`);
+      reading[k] = v;
+    }
+    return reading;
+  };
+  // Thinking off first; if empty/broken, retry with thinking allowed and more room
+  try {
+    return parse(await callText(system, user, { temperature: 0.6, maxOutputTokens: 1500, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }));
+  } catch {
+    return parse(await callText(system, user, { temperature: 0.6, maxOutputTokens: 4096, responseMimeType: 'application/json' }));
+  }
 }
 
 export async function callAnalysis(entity, context, question, cards) {
