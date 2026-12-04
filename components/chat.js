@@ -1,4 +1,4 @@
-import { getFavorites, getEntityById, getReadingsByEntity, saveReading, deleteReading, clearEntityReadings, saveFavorite, removeFavorite, isFavorited, getReadingById, getEntityVibe, saveEntityVibe } from '../src/storage.js';
+import { getFavorites, getEntityById, getReadingsByEntity, saveReading, deleteReading, clearEntityReadings, saveFavorite, removeFavorite, isFavorited, getReadingById, getEntityVibe, saveEntityVibe, getFavCrown } from '../src/storage.js';
 import { callAnalysis, callEntityVibe, callDecode, callVoice } from '../src/api.js';
 import { enforceVoice, styleExamplesFor, recentGesturesFor } from '../src/reading-prompts.js';
 import { getMoonPhase } from '../src/moonphase.js';
@@ -27,7 +27,7 @@ export function renderChat(entityId, readingId, container) {
         <button class="chat-back" id="chat-back" aria-label="กลับหน้าหลัก">‹</button>
         <button class="chat-header-icon" id="chat-ava" aria-label="เปิดข้อมูลของ${esc(entity.name || '')}">${entity.icon || '🌙'}</button>
         <div class="chat-header-info" id="chat-info">
-          <h2>${esc(entity.name || 'Entity')}</h2>
+          <h2>${esc(entity.name || 'Entity')}${getFavCrown()?.entityId === entity.id ? ' <span class="chat-crown" title="ลูกรักประจำสัปดาห์">👑</span>' : ''}</h2>
           <div id="chat-vibe-area"></div>
         </div>
       </div>

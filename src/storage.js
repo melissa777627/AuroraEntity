@@ -182,7 +182,7 @@ export function hasUnreadPostcard() {
 export function hasNewFavoritismEvents() {
   const fav = getFavoritism();
   if (!fav?.events?.length) return false;
-  return fav.events.some(e => e.timestamp > (fav.lastViewed || 0));
+  return fav.events.some(e => e.actorId !== 'keeper' && e.timestamp > (fav.lastViewed || 0));
 }
 export function hasUnreadLounge() {
   if (hasUnreadPostcard()) return true;
@@ -257,6 +257,13 @@ export function getFavoritism() { return get('favoritism') || null; }
 export function saveFavoritism(data) { set('favoritism', data); }
 export function getFavSummary() { return get('fav_summary') || null; }
 export function saveFavSummary(data) { set('fav_summary', data); }
+// 👑 last week's winner wears the crown for 7 days after crowning
+export function getFavCrown() {
+  const c = get('fav_crown');
+  if (!c?.entityId || Date.now() > (c.crownedAt || 0) + 7 * 86400000) return null;
+  return c;
+}
+export function saveFavCrown(data) { set('fav_crown', data); }
 
 // ── Midnight Chat ─────────────────────────────────────────────────────────────
 export function getMidnightChat() { return get('midnight_chat') || null; }

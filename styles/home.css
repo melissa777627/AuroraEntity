@@ -281,3 +281,13 @@ button.chat-header-icon:active { transform: scale(.92); }
 .cd-repeat { font-size: .85rem; color: var(--text-primary); margin-bottom: 5px; }
 .cd-repeat b { color: var(--accent-deep); font-weight: 600; }
 .cd-empty { text-align: center; color: var(--text-soft); font-size: .85rem; padding: 30px 18px; }
+
+/* 🏆 board teaser on Today */
+.t-tile.fav-tile { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 14px; min-height: 0;
+  background: linear-gradient(135deg, #fff8e6, #fdeccf); border-color: rgba(196, 140, 30, .35); }
+.t-tile.fav-tile .t-em { margin: 0; }
+.fav-tile-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.fav-tile-body b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fav-tile-body small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.fav-tile-crown { color: #a8780a !important; }
+.chat-crown { font-size: .85em; }

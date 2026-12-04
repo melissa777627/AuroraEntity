@@ -3330,3 +3330,31 @@ details[open] .poll-details-summary::before { content: '▾ '; }
 .rc-grade.grade-D { color: #c07030; }
 .rc-grade.grade-F { color: #c0616b; }
 .rc-comment { font-size: 0.74rem; color: var(--text-soft); font-style: italic; line-height: 1.4; }
+
+/* 🏆 บอร์ดลูกรัก v2 */
+.fav-rank-sub { font-size: 0.68rem; color: var(--text-soft); margin-top: 3px; }
+.fav-bet-tag { font-size: 0.62rem; font-weight: 500; color: var(--accent-deep); background: var(--bg-secondary); padding: 1px 6px; border-radius: 99px; margin-left: 4px; }
+.fav-stakes { display: flex; flex-direction: column; gap: 4px; font-size: 0.78rem; background: linear-gradient(135deg, #fff8e6, #fdeccf);
+  border: 1px solid rgba(196, 140, 30, .3); border-radius: var(--radius-sm, 10px); padding: 10px 12px; margin: 10px 0; color: #6b4a10; }
+.fav-crown-strip { text-align: center; font-size: 0.8rem; color: #a8780a; padding: 4px 0; }
+.fav-bet { border: 1.5px dashed var(--accent); border-radius: var(--radius-sm, 10px); padding: 12px; margin-bottom: 16px; }
+.fav-bet.placed { border-style: solid; font-size: 0.8rem; color: var(--text-primary); background: var(--bg-secondary); }
+.fav-bet-q { font-size: 0.88rem; font-weight: 600; margin-bottom: 8px; }
+.fav-bet-opts { display: flex; flex-wrap: wrap; gap: 6px; }
+.fav-bet-btn { border: 1.5px solid var(--bet-c); color: var(--bet-c); background: #fff; border-radius: 99px; padding: 6px 12px; font-family: inherit; font-size: 0.8rem; cursor: pointer; }
+.fav-bet-btn:active { transform: scale(.95); }
+.fav-bet-hint { font-size: 0.68rem; color: var(--text-soft); margin-top: 8px; }
+.fav-event-row.keeper { background: linear-gradient(90deg, rgba(46,157,90,0.07), transparent); }
+.fav-crown-card { text-align: center; padding: 18px 16px; margin: 8px 0 14px; border-radius: 16px;
+  background: linear-gradient(160deg, #fff8e6, #fdeccf); border: 1.5px solid rgba(196, 140, 30, .4); }
+.fav-crown-emoji { font-size: 2.4rem; line-height: 1; animation: fav-crown-bob 2.4s ease-in-out infinite; }
+@keyframes fav-crown-bob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
+.fav-crown-who { font-family: var(--font-display); font-size: 1.2rem; color: var(--crown-c); margin-top: 6px; }
+.fav-crown-title { font-size: 0.72rem; color: #a8780a; margin-bottom: 10px; }
+.fav-crown-note { font-size: 0.88rem; line-height: 1.65; color: var(--text-primary); background: #fffdf7; border-radius: 12px; padding: 12px; text-align: left; }
+.fav-bet-result { text-align: center; font-size: 0.82rem; padding: 8px; border-radius: 10px; margin-bottom: 14px; }
+.fav-bet-result.won { background: rgba(46,157,90,0.12); color: #2e9d5a; }
+.fav-bet-result.lost { background: var(--bg-secondary); color: var(--text-soft); }
+.fav-penance-card { border: 1.5px dashed #c0616b; border-radius: 12px; padding: 12px; margin: 4px 0 16px; background: rgba(192,97,107,0.05); }
+.fav-penance-title { font-size: 0.8rem; font-weight: 600; color: #c0616b; margin-bottom: 6px; }
+.fav-penance-text { font-size: 0.85rem; line-height: 1.6; color: var(--text-primary); font-style: italic; }

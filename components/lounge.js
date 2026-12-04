@@ -1,4 +1,4 @@
-import { getEntities, getSettings, getReadingsByEntity, getManifestLetters, saveManifestLetter, getDailyPostcard, saveDailyPostcard, getDailyGuess, saveDailyGuess, getDailyActivity, saveDailyActivity, getComfortHistory, addComfortToHistory, getDailyQuestion, saveDailyQuestion, getDailyPoll, saveDailyPoll, getPollQuestionHistory, addPollQuestionToHistory, getMailbox, addMailboxLetter, updateMailboxLetter, getFavoritism, saveFavoritism, getFavSummary, saveFavSummary, hasUnreadPostcard, hasUnreadMailboxReply, hasNewFavoritismEvents, saveHandcuffs, getReportCard, saveReportCard, hasUnreadReportCard } from '../src/storage.js';
+import { getEntities, getSettings, getReadingsByEntity, getManifestLetters, saveManifestLetter, getDailyPostcard, saveDailyPostcard, getDailyGuess, saveDailyGuess, getDailyActivity, saveDailyActivity, getComfortHistory, addComfortToHistory, getDailyQuestion, saveDailyQuestion, getDailyPoll, saveDailyPoll, getPollQuestionHistory, addPollQuestionToHistory, getMailbox, addMailboxLetter, updateMailboxLetter, getFavoritism, saveFavoritism, getFavSummary, saveFavSummary, getFavCrown, saveFavCrown, getReadings, getCardOfDay, hasUnreadPostcard, hasUnreadMailboxReply, hasNewFavoritismEvents, saveHandcuffs, getReportCard, saveReportCard, hasUnreadReportCard } from '../src/storage.js';
 import { callManifestLetter, callPostcard, callGuess, callGuessReaction, callActivity, callComfort, callDailyQuestion, callDailyQuestionFeedback, callPollQuestion, callPollEntityVotes, callPollReaction, callMailboxReply, callFavoritism, callFavSummary, callHandcuffBicker, callPollChaos, callVetoGrumble, callReportCard } from '../src/api.js';
 
 const LOUNGE_MENUS = [
@@ -10,7 +10,7 @@ const LOUNGE_MENUS = [
   { sub: 'letter',     icon: '✉️', name: 'จดหมายจากอนาคต',         desc: 'ถ้าความฝันเป็นจริงแล้ว พี่จะเขียนถึงคุณว่ายังไง' },
   { sub: 'poll',       icon: '⚖️', name: 'ศาลเตี้ยชี้ตัว',         desc: 'ใครคือตัวต้นเรื่องกันนะ' },
   { sub: 'mailbox',    icon: '📬', name: 'ตู้ไปรษณีย์ฝากใจ',       desc: 'ทิ้งข้อความไว้ก่อน — ไม่รู้ว่าใครจะมาหยิบ แต่มีคนตอบเสมอ' },
-  { sub: 'favoritism', icon: '🏆', name: 'บอร์ดคะแนน',             desc: 'คะแนนความดีความชอบ' },
+  { sub: 'favoritism', icon: '🏆', name: 'บอร์ดลูกรัก',            desc: 'ไปหาใครบ่อย คนนั้นได้คะแนน — สิ้นสัปดาห์ที่ 1 ได้สวมมงกุฎ 👑' },
   { sub: 'reportcard', icon: '📋', name: 'สมุดพกประจาน',           desc: 'พี่ๆ สวมแว่นแล้วให้คะแนนพฤติกรรมคีปสัปดาห์นี้ — ไม่รู้จะได้เกรดอะไร ขึ้นอยู่กับความประพฤติ' },
 ];
 
@@ -1098,6 +1098,79 @@ function renderMailboxUI(container, entities) {
 }
 
 // ── บอร์ดคะแนน ────────────────────────────────────────────────────────────────
+// Points come mostly from what keeper actually does; entities only nudge the board a little.
+const KEEPER_PTS = { chat: 8, question: 12, comfort: 10, letter: 10, guess: 15, guessPartial: 8, cotd: 5 };
+const CHAT_DAILY_CAP = 5; // readings per entity per day that still earn points
+const KEEPER_KIND_LABEL = { chat: '💬 มาคุยด้วย', question: '💭 ตอบคำถาม', comfort: '🫂 มาระบายให้ฟัง', letter: '✉️ ให้เขียนจดหมาย', guess: '🔮 ทายใจโดน', cotd: '🃏 อ่านไพ่วันนี้' };
+const ENTITY_DELTA_CAP = 30;
+
+function favWeekEndMs(fav) { return new Date(fav.weekStart).getTime() + 7 * 86400000; }
+function isFavWeekUp(fav) { return Date.now() >= favWeekEndMs(fav); }
+
+function ensureFavScores(fav, entities) {
+  const scores = fav.scores.map(s => ({ ...s }));
+  entities.forEach(e => {
+    if (!scores.find(s => s.entityId === e.id)) {
+      const min = Math.min(...scores.map(s => s.score), FAV_START_SCORE);
+      scores.push({ entityId: e.id, score: min });
+    }
+  });
+  return { ...fav, scores };
+}
+
+// Turn what keeper did this week into board points. Each source is awarded once (keys in fav.awarded).
+function collectKeeperActivity(entities, fav) {
+  const ids = new Set(entities.map(e => e.id));
+  const awarded = new Set(fav.awarded || []);
+  const since = fav.weekStart;
+  const gains = {};
+  const add = (key, entityId, kind, pts) => {
+    if (!ids.has(entityId) || awarded.has(key)) return;
+    awarded.add(key);
+    if (!pts) return;
+    const g = gains[entityId] ||= { pts: 0, kinds: {} };
+    g.pts += pts;
+    g.kinds[kind] = (g.kinds[kind] || 0) + 1;
+  };
+
+  const perDay = {};
+  getReadings()
+    .filter(r => r.date >= since && r.messages?.length)
+    .forEach(r => {
+      const k = `${r.entity_id}|${r.date}`;
+      perDay[k] = (perDay[k] || 0) + 1;
+      add(`reading:${r.id}`, r.entity_id, 'chat', perDay[k] <= CHAT_DAILY_CAP ? KEEPER_PTS.chat : 0);
+    });
+
+  const q = getDailyQuestion();
+  if (q?.answeredAt && q.date >= since) add(`question:${q.date}`, q.entityId, 'question', KEEPER_PTS.question);
+
+  const g = getDailyGuess();
+  if (g?.date >= since && (g.feedback === 'yes' || g.feedback === 'partial')) {
+    add(`guess:${g.date}`, g.entityId, 'guess', g.feedback === 'yes' ? KEEPER_PTS.guess : KEEPER_PTS.guessPartial);
+  }
+
+  getComfortHistory().filter(h => h.date >= since).forEach(h =>
+    (h.entities || []).forEach(e => add(`comfort:${h.date}:${(h.worry || '').slice(0, 24)}:${e.entityId}`, e.entityId, 'comfort', KEEPER_PTS.comfort)));
+
+  getManifestLetters().filter(l => l.date >= since).forEach(l => add(`letter:${l.id}`, l.entityId, 'letter', KEEPER_PTS.letter));
+
+  const c = getCardOfDay();
+  if (c?.date >= since && c.entityId) add(`cotd:${c.date}`, c.entityId, 'cotd', KEEPER_PTS.cotd);
+
+  const now = Date.now();
+  const base = ensureFavScores(fav, entities);
+  const keeperStats = { ...(fav.keeperStats || {}) };
+  const events = Object.entries(gains).map(([entityId, g]) => {
+    const s = base.scores.find(x => x.entityId === entityId);
+    if (s) s.score += g.pts;
+    keeperStats[entityId] = (keeperStats[entityId] || 0) + g.pts;
+    const reason = Object.entries(g.kinds).map(([k, n]) => `${KEEPER_KIND_LABEL[k]}${n > 1 ? ` ×${n}` : ''}`).join(' · ');
+    return { actorId: 'keeper', targetId: entityId, delta: g.pts, reason, timestamp: now, batchId: now };
+  });
+  return { ...base, keeperStats, awarded: [...awarded], events: [...(fav.events || []), ...events].slice(-30) };
+}
+
 async function applyFavEvents(entities, fav) {
   const nowMs = Date.now();
   let cardsPool = [];
@@ -1109,17 +1182,26 @@ async function applyFavEvents(entities, fav) {
     entityId: e.id,
     card: cardsPool.length ? cardsPool[Math.floor(Math.random() * cardsPool.length)] : null,
   }));
-  const newEvents = await callFavoritism(entities, fav.scores, entityCards);
+  const nameOf = id => entities.find(e => e.id === id)?.name || '?';
+  const keeper = {
+    stats: fav.keeperStats || {},
+    recent: (fav.events || []).filter(ev => ev.actorId === 'keeper').slice(-4).map(ev => `ไปหา ${nameOf(ev.targetId)}: ${ev.reason}`),
+  };
+  const ids = new Set(entities.map(e => e.id));
+  const newEvents = (await callFavoritism(entities, fav.scores, entityCards, keeper))
+    .filter(ev => ids.has(ev.targetId || ev.actorId) && ids.has(ev.actorId))
+    .map(ev => ({ ...ev, delta: Math.max(-ENTITY_DELTA_CAP, Math.min(ENTITY_DELTA_CAP, Math.round(ev.delta || 0))) }));
+  const scores = fav.scores.map(s => ({ ...s }));
   newEvents.forEach(ev => {
-    const targetId = ev.targetId || ev.actorId || ev.entityId;
-    const s = fav.scores.find(sc => sc.entityId === targetId);
-    if (s) s.score = Math.max(0, s.score + (ev.delta || 0));
+    const s = scores.find(sc => sc.entityId === (ev.targetId || ev.actorId));
+    if (s) s.score = Math.max(0, s.score + ev.delta);
   });
   const timestamped = newEvents.map(ev => ({ ...ev, timestamp: nowMs, batchId: nowMs }));
-  return { ...fav, events: [...(fav.events || []), ...timestamped].slice(-20), lastUpdated: nowMs };
+  return { ...fav, scores, events: [...(fav.events || []), ...timestamped].slice(-30), lastUpdated: nowMs };
 }
 
-const FAV_BOARD_VERSION = 1;
+const FAV_BOARD_VERSION = 2; // v2: keeper-driven points, bet, crown
+const FAV_START_SCORE = 50;
 const FAV_INTERVAL_MIN_MS = 2 * 60 * 60 * 1000;
 const FAV_INTERVAL_MAX_MS = 4 * 60 * 60 * 1000;
 function randomFavInterval() {
@@ -1127,17 +1209,9 @@ function randomFavInterval() {
 }
 
 async function initFavWeek(entities, today, nowMs) {
-  const counts = entities.map(e => {
-    const readings = getReadingsByEntity(e.id);
-    const msgCount = readings.reduce((sum, r) => sum + (r.messages?.length || 0), 0);
-    return { entityId: e.id, count: msgCount };
-  });
-  const maxCount = Math.max(...counts.map(c => c.count), 1);
-  const scores = counts.map(c => ({
-    entityId: c.entityId,
-    score: Math.round(30 + (c.count / maxCount) * 70),
-  }));
-  let fav = { boardVersion: FAV_BOARD_VERSION, weekStart: today, scores, events: [], lastViewed: nowMs, nextUpdateAt: nowMs + randomFavInterval() };
+  const scores = entities.map(e => ({ entityId: e.id, score: FAV_START_SCORE }));
+  let fav = { boardVersion: FAV_BOARD_VERSION, weekStart: today, scores, events: [], keeperStats: {}, awarded: [], bet: null, lastViewed: nowMs, nextUpdateAt: nowMs + randomFavInterval() };
+  fav = collectKeeperActivity(entities, fav);
   saveFavoritism(fav);
   try {
     fav = await applyFavEvents(entities, fav);
@@ -1147,45 +1221,37 @@ async function initFavWeek(entities, today, nowMs) {
   return getFavoritism() || fav;
 }
 
+// One pass: fold in keeper activity, and let the entities scribble if it's their time. Returns the saved board.
+async function tickFavBoard(entities, fav) {
+  fav = collectKeeperActivity(entities, fav);
+  saveFavoritism(fav);
+  if (Date.now() >= (fav.nextUpdateAt || Infinity)) {
+    try {
+      fav = await applyFavEvents(entities, fav);
+      fav = { ...fav, nextUpdateAt: Date.now() + randomFavInterval() };
+      saveFavoritism(fav);
+    } catch {}
+  }
+  return fav;
+}
+
 async function renderFavoritismSection(container, entities) {
-  container.innerHTML = `<div class="lounge-section-title">🏆 บอร์ดคะแนน</div><div class="fav-loading">🏆 กำลังโหลดบอร์ด...</div>`;
+  container.innerHTML = `<div class="lounge-section-title">🏆 บอร์ดลูกรัก</div><div class="fav-loading">🏆 กำลังโหลดบอร์ด...</div>`;
 
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
   const nowMs = Date.now();
 
   let fav = getFavoritism();
   const isFirstTime = !fav || !fav.weekStart || fav.boardVersion !== FAV_BOARD_VERSION;
-  const weekEndMs = fav ? new Date(fav.weekStart).getTime() + 7 * 86400000 : 0;
-  const isWeekUp = !isFirstTime && nowMs >= weekEndMs;
 
-  if (isWeekUp) {
+  if (!isFirstTime && isFavWeekUp(fav)) {
     await renderFavSummaryMode(container, fav, entities, today, nowMs);
     return;
   }
 
-  if (isFirstTime) {
-    fav = await initFavWeek(entities, today, nowMs);
-  }
-
-  if (!fav.nextUpdateAt) {
-    fav = { ...fav, nextUpdateAt: nowMs + randomFavInterval() };
-    saveFavoritism(fav);
-  }
-
-  entities.forEach(e => {
-    if (!fav.scores.find(s => s.entityId === e.id)) {
-      const maxExisting = Math.max(...fav.scores.map(s => s.score), 1);
-      fav.scores.push({ entityId: e.id, score: Math.round(maxExisting * 0.5) });
-    }
-  });
-
-  if (nowMs >= fav.nextUpdateAt) {
-    try {
-      fav = await applyFavEvents(entities, fav);
-      fav = { ...fav, nextUpdateAt: nowMs + randomFavInterval() };
-      saveFavoritism(fav);
-    } catch {}
-  }
+  if (isFirstTime) fav = await initFavWeek(entities, today, nowMs);
+  if (!fav.nextUpdateAt) fav = { ...fav, nextUpdateAt: nowMs + randomFavInterval() };
+  fav = await tickFavBoard(entities, fav);
 
   const prevLastViewed = fav.lastViewed || 0;
   fav = { ...fav, lastViewed: nowMs };
@@ -1196,19 +1262,19 @@ async function renderFavoritismSection(container, entities) {
   const intervalId = setInterval(async () => {
     const cur = getFavoritism();
     if (!cur) { clearInterval(intervalId); return; }
-    if (Date.now() >= new Date(cur.weekStart).getTime() + 7 * 86400000) {
+    if (isFavWeekUp(cur)) {
       clearInterval(intervalId);
       await renderFavoritismSection(container, entities);
       return;
     }
-    if (Date.now() < (cur.nextUpdateAt || Infinity)) return;
-    try {
-      const prev = cur.lastViewed || 0;
-      let updated = await applyFavEvents(entities, cur);
-      updated = { ...updated, nextUpdateAt: Date.now() + randomFavInterval(), lastViewed: Date.now() };
-      saveFavoritism(updated);
-      renderFavoritismUI(container, updated, entities, prev);
-    } catch {}
+    const before = (cur.events || []).length + ':' + (cur.events?.at(-1)?.timestamp || 0);
+    const prev = cur.lastViewed || 0;
+    let updated = await tickFavBoard(entities, cur);
+    const after = (updated.events || []).length + ':' + (updated.events?.at(-1)?.timestamp || 0);
+    if (before === after) return;
+    updated = { ...updated, lastViewed: Date.now() };
+    saveFavoritism(updated);
+    renderFavoritismUI(container, updated, entities, prev);
   }, 5 * 60 * 1000);
 
   const obs = new MutationObserver(() => {
@@ -1220,14 +1286,21 @@ async function renderFavoritismSection(container, entities) {
 async function renderFavSummaryMode(container, fav, entities, today, nowMs) {
   let summary = getFavSummary();
   if (!summary || summary.weekStart !== fav.weekStart) {
-    container.innerHTML = `<div class="lounge-section-title">🏆 บอร์ดคะแนน</div><div class="fav-loading">📋 กำลังสรุปผลสัปดาห์...</div>`;
+    container.innerHTML = `<div class="lounge-section-title">🏆 บอร์ดลูกรัก</div><div class="fav-loading">👑 กำลังประกาศผล...</div>`;
     try {
-      const comments = await callFavSummary(entities, fav);
-      summary = { weekStart: fav.weekStart, comments, generatedAt: nowMs };
+      const sorted = [...fav.scores].sort((a, b) => b.score - a.score);
+      const winnerId = sorted[0]?.entityId || null;
+      const loserId = sorted.length > 1 ? sorted[sorted.length - 1].entityId : null;
+      const res = await callFavSummary(entities, fav);
+      summary = {
+        weekStart: fav.weekStart, comments: res.comments, winnerNote: res.winnerNote, loserPenance: res.loserPenance,
+        winnerId, loserId, bet: fav.bet || null, generatedAt: nowMs,
+      };
       saveFavSummary(summary);
+      if (winnerId) saveFavCrown({ entityId: winnerId, weekStart: fav.weekStart, crownedAt: nowMs, note: res.winnerNote });
     } catch {
       container.innerHTML = `
-        <div class="lounge-section-title">🏆 บอร์ดคะแนน</div>
+        <div class="lounge-section-title">🏆 บอร์ดลูกรัก</div>
         <div class="fav-brief">สรุปผลไม่ได้ — ลองใหม่นะ</div>
         <div style="display:flex;gap:8px;margin-top:12px">
           <button class="btn btn-secondary" id="fav-retry-btn">↺ ลองอีกครั้ง</button>
@@ -1243,26 +1316,35 @@ async function renderFavSummaryMode(container, fav, entities, today, nowMs) {
   renderFavSummaryUI(container, summary, fav, entities, today, nowMs);
 }
 
-function renderFavSummaryUI(container, summary, fav, entities, today, nowMs) {
-  const sorted = [...fav.scores].sort((a, b) => b.score - a.score);
+function favRankRowsHTML(sorted, entities, fav, animate) {
   const maxScore = sorted[0]?.score || 100;
   const rankLabels = ['gold', 'silver', 'bronze'];
-
-  const rankHtml = sorted.map((s, i) => {
+  return sorted.map((s, i) => {
     const entity = entities.find(e => e.id === s.entityId);
     if (!entity) return '';
     const pct = Math.round((s.score / maxScore) * 100);
     const color = entity.color_primary || 'var(--accent-deep)';
-    return `<div class="fav-rank-row">
+    const kPts = fav.keeperStats?.[entity.id] || 0;
+    const isBet = fav.bet === entity.id;
+    return `<div class="fav-rank-row"${animate ? ` style="animation-delay:${(0.04 + i * 0.07).toFixed(2)}s"` : ''}>
       <div class="fav-rank-num ${rankLabels[i] || ''}">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</div>
       <div class="fav-rank-icon">${esc(entity.icon || '🌙')}</div>
       <div class="fav-rank-body">
-        <div class="fav-rank-name">${esc(entity.name)}</div>
-        <div class="fav-rank-bar-wrap"><div class="fav-rank-bar" style="width:${pct}%;background:${color}"></div></div>
+        <div class="fav-rank-name">${esc(entity.name)}${isBet ? ' <span class="fav-bet-tag">🎲 ตัวเต็งของคุณ</span>' : ''}</div>
+        <div class="fav-rank-bar-wrap"><div class="fav-rank-bar" ${animate ? `data-w="${pct}" style="width:0;` : `style="width:${pct}%;`}background:${color}"></div></div>
+        <div class="fav-rank-sub">${kPts ? `จากคีป +${kPts}` : 'คีปยังไม่มาหาเลย'}</div>
       </div>
       <div class="fav-rank-score" style="color:${color}">${s.score}</div>
     </div>`;
   }).join('');
+}
+
+function renderFavSummaryUI(container, summary, fav, entities, today, nowMs) {
+  const sorted = [...fav.scores].sort((a, b) => b.score - a.score);
+  const winner = entities.find(e => e.id === (summary.winnerId || sorted[0]?.entityId));
+  const loser = entities.find(e => e.id === summary.loserId);
+  const betOn = entities.find(e => e.id === summary.bet);
+  const betWon = betOn && betOn.id === winner?.id;
 
   const commentsHtml = (summary.comments || []).map(c => {
     const entity = entities.find(e => e.id === c.entityId);
@@ -1274,11 +1356,31 @@ function renderFavSummaryUI(container, summary, fav, entities, today, nowMs) {
     </div>`;
   }).join('');
 
+  const crownHtml = winner ? `
+    <div class="fav-crown-card" style="--crown-c:${winner.color_primary || 'var(--accent-deep)'}">
+      <div class="fav-crown-emoji">👑</div>
+      <div class="fav-crown-who">${esc(winner.icon || '🌙')} ${esc(winner.name)}</div>
+      <div class="fav-crown-title">ลูกรักประจำสัปดาห์ — สวมมงกุฎไป 7 วัน</div>
+      ${summary.winnerNote ? `<div class="fav-crown-note">${escMsg(summary.winnerNote)}</div>` : ''}
+    </div>` : '';
+
+  const betHtml = betOn
+    ? `<div class="fav-bet-result ${betWon ? 'won' : 'lost'}">${betWon ? `🎯 ทายถูก! คุณเดิมพันที่ ${esc(betOn.name)}` : `🎲 ทายพลาด — คุณเดิมพันที่ ${esc(betOn.name)}`}</div>`
+    : '';
+
+  const penanceHtml = loser && summary.loserPenance ? `
+    <div class="fav-penance-card">
+      <div class="fav-penance-title">🐢 ทัณฑ์บนจาก ${esc(loser.icon || '🌙')} ${esc(loser.name)} (ที่โหล่)</div>
+      <div class="fav-penance-text">${escMsg(summary.loserPenance)}</div>
+    </div>` : '';
+
   container.innerHTML = `
-    <div class="lounge-section-title">🏆 สรุปผลสัปดาห์</div>
-    <div class="fav-brief">คะแนนความดีความชอบของบ้านสัปดาห์นี้ — ปิดแล้ว</div>
+    <div class="lounge-section-title">🏆 ประกาศผลลูกรัก</div>
+    ${crownHtml}
+    ${betHtml}
     <div class="fav-board">
-      <div class="fav-rank-list">${rankHtml}</div>
+      <div class="fav-rank-list">${favRankRowsHTML(sorted, entities, fav, false)}</div>
+      ${penanceHtml}
       <div class="fav-events-title">— พี่ๆ มีอะไรจะพูด —</div>
       <div class="fav-summary-comments">${commentsHtml || '<div class="fav-brief" style="padding:8px 0">เงียบทุกคน</div>'}</div>
       <button class="btn btn-primary" id="fav-new-week-btn" style="margin-top:16px;width:100%">✦ เริ่มสัปดาห์ใหม่</button>
@@ -1292,7 +1394,7 @@ function renderFavSummaryUI(container, summary, fav, entities, today, nowMs) {
 }
 
 async function startNewWeek(container, entities, today, nowMs) {
-  container.innerHTML = `<div class="lounge-section-title">🏆 บอร์ดคะแนน</div><div class="fav-loading">🏆 กำลังเริ่มสัปดาห์ใหม่...</div>`;
+  container.innerHTML = `<div class="lounge-section-title">🏆 บอร์ดลูกรัก</div><div class="fav-loading">🏆 กำลังเริ่มสัปดาห์ใหม่...</div>`;
   const fav = await initFavWeek(entities, today, nowMs);
   const prevLastViewed = fav.lastViewed || 0;
   renderFavoritismUI(container, fav, entities, prevLastViewed);
@@ -1300,41 +1402,27 @@ async function startNewWeek(container, entities, today, nowMs) {
 
 function renderFavoritismUI(container, fav, entities, prevLastViewed = 0) {
   const nowMs = Date.now();
-  const weekEndMs = fav.weekStart ? new Date(fav.weekStart).getTime() + 7 * 86400000 : nowMs;
-  const daysLeft = Math.max(1, Math.ceil((weekEndMs - nowMs) / 86400000));
+  const daysLeft = Math.min(7, Math.max(1, Math.ceil((favWeekEndMs(fav) - nowMs) / 86400000)));
+  const settings = getSettings();
+  const keeperActor = { icon: settings.userAvatar || '🌸', name: 'คีป', color_primary: 'var(--accent-deep)' };
 
   const sorted = [...fav.scores].sort((a, b) => b.score - a.score);
-  const maxScore = sorted[0]?.score || 100;
-  const rankLabels = ['gold', 'silver', 'bronze'];
+  const crown = getFavCrown();
+  const crownEntity = crown && entities.find(e => e.id === crown.entityId);
 
-  const rankHtml = sorted.map((s, i) => {
-    const entity = entities.find(e => e.id === s.entityId);
-    if (!entity) return '';
-    const pct = Math.round((s.score / maxScore) * 100);
-    const color = entity.color_primary || 'var(--accent-deep)';
-    return `<div class="fav-rank-row" style="animation-delay:${(0.04 + i * 0.07).toFixed(2)}s">
-      <div class="fav-rank-num ${rankLabels[i] || ''}">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</div>
-      <div class="fav-rank-icon">${esc(entity.icon || '🌙')}</div>
-      <div class="fav-rank-body">
-        <div class="fav-rank-name">${esc(entity.name)}</div>
-        <div class="fav-rank-bar-wrap"><div class="fav-rank-bar" data-w="${pct}" style="width:0;background:${color}"></div></div>
-      </div>
-      <div class="fav-rank-score" style="color:${color}">${s.score}</div>
-    </div>`;
-  }).join('');
-
-  const recentEvents = (fav.events || []).slice(-5);
+  const recentEvents = (fav.events || []).slice(-6);
   const lastEvIdx = recentEvents.length - 1;
   const eventsHtml = recentEvents.length ? recentEvents.map((ev, i) => {
-    const actor = entities.find(e => e.id === (ev.actorId || ev.entityId));
+    const isKeeper = ev.actorId === 'keeper';
+    const actor = isKeeper ? keeperActor : entities.find(e => e.id === (ev.actorId || ev.entityId));
     const target = entities.find(e => e.id === (ev.targetId || ev.actorId || ev.entityId));
     const actorColor = actor?.color_primary || 'var(--accent-deep)';
     const targetColor = target?.color_primary || 'var(--text-soft)';
     const plus = ev.delta >= 0;
-    const isSelf = (ev.actorId || ev.entityId) === (ev.targetId || ev.actorId || ev.entityId);
+    const isSelf = !isKeeper && (ev.actorId || ev.entityId) === (ev.targetId || ev.actorId || ev.entityId);
     const isNewest = (ev.timestamp || 0) > prevLastViewed;
     const isLast = i === lastEvIdx;
-    return `<div class="fav-event-row${isNewest ? ' newest' : ''}" style="animation-delay:${(i * 0.06).toFixed(2)}s">
+    return `<div class="fav-event-row${isNewest ? ' newest' : ''}${isKeeper ? ' keeper' : ''}" style="animation-delay:${(i * 0.06).toFixed(2)}s">
       <div class="fav-ev-header">
         <span class="fav-ev-delta ${plus ? 'plus' : 'minus'}">${plus ? '+' : ''}${ev.delta}</span>
         ${isLast ? '<span class="fav-ev-latest-badge">✎ ล่าสุด</span>' : ''}
@@ -1345,15 +1433,32 @@ function renderFavoritismUI(container, fav, entities, prevLastViewed = 0) {
       </div>
       <div class="fav-ev-reason">${esc(ev.reason)}</div>
     </div>`;
-  }).join('') : `<div class="fav-no-events">ยังไม่มีการแก้ไขสัปดาห์นี้</div>`;
+  }).reverse().join('') : `<div class="fav-no-events">ยังไม่มีการแก้ไขสัปดาห์นี้</div>`;
 
+  const betEntity = entities.find(e => e.id === fav.bet);
+  const canBet = !fav.bet && daysLeft >= 4;
+  const betHtml = betEntity
+    ? `<div class="fav-bet placed">🎲 คุณเดิมพันว่า <b>${esc(betEntity.icon || '🌙')} ${esc(betEntity.name)}</b> จะได้มงกุฎ — อยากให้ชนะก็ไปหาบ่อยๆ สิ</div>`
+    : canBet
+      ? `<div class="fav-bet">
+          <div class="fav-bet-q">🎲 ทายสิ ใครจะได้มงกุฎสัปดาห์นี้?</div>
+          <div class="fav-bet-opts">${entities.map(e => `<button class="fav-bet-btn" data-id="${esc(e.id)}" style="--bet-c:${e.color_primary || 'var(--accent-deep)'}">${esc(e.icon || '🌙')} ${esc(e.name)}</button>`).join('')}</div>
+          <div class="fav-bet-hint">เดิมพันได้ถึง 3 วันก่อนปิดบอร์ด · ตอนประกาศผล พี่ๆ จะรู้ว่าคุณเชียร์ใคร</div>
+        </div>`
+      : '';
 
   container.innerHTML = `
-    <div class="lounge-section-title">🏆 บอร์ดคะแนน</div>
-    <div class="fav-countdown">เหลืออีก ${daysLeft} วัน จะสรุปคะแนนความดีความชอบของบ้าน</div>
-    <div class="fav-brief">คะแนนความดีความชอบ แต่ดูเหมือนทุกคนจะมีปากกาไวท์บอร์ดเป็นของตัวเอง...</div>
+    <div class="lounge-section-title">🏆 บอร์ดลูกรัก</div>
+    ${crownEntity ? `<div class="fav-crown-strip">👑 ${esc(crownEntity.icon || '🌙')} ${esc(crownEntity.name)} ยังสวมมงกุฎจากสัปดาห์ที่แล้ว</div>` : ''}
+    <div class="fav-countdown">เหลืออีก ${daysLeft} วัน จะประกาศผลลูกรักประจำสัปดาห์</div>
+    <div class="fav-stakes">
+      <div>👑 ที่ 1 ได้สวมมงกุฎ 7 วัน + เขียนโน้ตถึงคีป</div>
+      <div>🐢 ที่โหล่ต้องเขียนทัณฑ์บน</div>
+    </div>
+    <div class="fav-brief">คะแนนมาจากคีป — คุย ตอบคำถาม ระบาย ให้เขียนจดหมาย ไปหาใครบ่อยคนนั้นก็ได้เยอะ แต่ดูเหมือนพี่ๆ จะมีปากกาไวท์บอร์ดเป็นของตัวเองด้วย...</div>
+    ${betHtml}
     <div class="fav-board">
-      <div class="fav-rank-list">${rankHtml}</div>
+      <div class="fav-rank-list">${favRankRowsHTML(sorted, entities, fav, true)}</div>
       <div class="fav-events-title">— บันทึกการแก้ไข —</div>
       ${eventsHtml}
     </div>`;
@@ -1364,6 +1469,17 @@ function renderFavoritismUI(container, fav, entities, prevLastViewed = 0) {
     });
   });
 
+  container.querySelectorAll('.fav-bet-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const cur = getFavoritism();
+      if (!cur || cur.bet) return;
+      const updated = { ...cur, bet: btn.dataset.id };
+      saveFavoritism(updated);
+      const e = entities.find(x => x.id === btn.dataset.id);
+      window.showToast?.(`🎲 เดิมพันที่ ${e?.name || '?'} แล้ว`);
+      renderFavoritismUI(container, updated, entities, nowMs);
+    });
+  });
 }
 
 
@@ -1434,13 +1550,9 @@ function renderReportCardUI(el, rc, entities) {
 
 export async function tryBgFavUpdate(entities) {
   const fav = getFavoritism();
-  if (!fav?.weekStart || !fav.scores?.length) return;
-  if (Date.now() < (fav.nextUpdateAt || Infinity)) return;
-  try {
-    let updated = await applyFavEvents(entities, fav);
-    updated = { ...updated, nextUpdateAt: Date.now() + randomFavInterval() };
-    saveFavoritism(updated);
-  } catch {}
+  if (!fav?.weekStart || !fav.scores?.length || fav.boardVersion !== FAV_BOARD_VERSION) return;
+  if (isFavWeekUp(fav)) return;
+  await tickFavBoard(entities, fav);
 }
 
 // ── Utils ─────────────────────────────────────────────────────────────────────

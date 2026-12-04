@@ -920,7 +920,10 @@ export function buildMailboxUserPrompt(message) {
 }
 
 // ── บอร์ดคะแนน ────────────────────────────────────────────────────────────────
-export function buildFavoritismPrompt(entities, currentScores, entityCards = []) {
+// keeper = { stats: { entityId: points keeper gave this week }, recent: ['ชื่อ: เหตุผล', ...] }
+export function buildFavoritismPrompt(entities, currentScores, entityCards = [], keeper = {}) {
+  const kStats = keeper.stats || {};
+  const kTop = Object.entries(kStats).sort((a, b) => b[1] - a[1])[0];
   const sorted = [...currentScores].sort((a, b) => b.score - a.score);
   const topScore = sorted[0]?.score ?? 100;
   const bottomScore = sorted[sorted.length - 1]?.score ?? 100;
@@ -947,7 +950,8 @@ export function buildFavoritismPrompt(entities, currentScores, entityCards = [])
         ? ' ⚠️ ตามหลังมาก'
         : '';
 
-    return `- [อันดับ ${rank}] ${e.name} (id: "${e.id}"): ${score}คะแนน${statusTag} | ห่างจากอันดับ1: ${gapFromTop} | สรรพนาม: "${e.pronouns?.self || 'ข้า'}" | บุคลิก: ${(e.personality || '').slice(0, 100)}${cardLine}`;
+    const kPts = kStats[e.id] || 0;
+    return `- [อันดับ ${rank}] ${e.name} (id: "${e.id}"): ${score}คะแนน${statusTag} | ห่างจากอันดับ1: ${gapFromTop} | คีปมาหาสัปดาห์นี้: ${kPts ? `+${kPts}` : 'ยังไม่มา'} | สรรพนาม: "${e.pronouns?.self || 'ข้า'}" | บุคลิก: ${(e.personality || '').slice(0, 100)}${cardLine}`;
   }).join('\n');
 
   const contextHints = [];
@@ -958,26 +962,37 @@ export function buildFavoritismPrompt(entities, currentScores, entityCards = [])
   if (gapTopToBottom <= 20) {
     contextHints.push(`คะแนนชิดกันมาก — มีโอกาสสูงที่จะพลิกอันดับรอบนี้`);
   }
+  if (kTop && kTop[1] > 0) {
+    const fav = entities.find(e => e.id === kTop[0]);
+    contextHints.push(`คีปไปหา ${fav?.name || '?'} บ่อยสุดสัปดาห์นี้ — คนอื่นอาจอิจฉา หมั่นไส้ หรือแอบลดคะแนน ${fav?.name || '?'} ส่วน ${fav?.name || '?'} อาจโม้`);
+  }
+  const zero = entities.filter(e => !kStats[e.id]);
+  if (zero.length && zero.length < entities.length) {
+    contextHints.push(`${zero.map(e => e.name).join(', ')} ยังไม่ได้รับความสนใจจากคีปเลย — อาจน้อยใจ หรือแก้คะแนนตัวเองเพื่อเรียกร้องความสนใจ`);
+  }
   contextHints.push(`entity ที่มีบุคลิก chill / สงบ / ไม่สน: มีโอกาส 35% ที่จะไม่ทำอะไรเลยรอบนี้ หรือเปลี่ยนแค่ ±5~10 แบบงงๆ`);
   contextHints.push(`entity ที่บุคลิก competitive / ขี้แพ้ไม่ได้ / หยิ่ง: จะ aggressive กว่า โดยเฉพาะถ้าตัวเองตามหลัง`);
   contextHints.push(`entity อันดับสุดท้าย: มีแรงจูงใจสูงกว่าปกติ จะโกงตัวเองหรือลดคนนำ`);
 
   return `บอร์ดคะแนน "ลูกรักประจำวัน" — entities แอบเข้ามาแก้คะแนนกันตามบุคลิกและสถานการณ์
 
+คะแนนหลักมาจากคีป (เจ้าของบ้าน) — ทุกครั้งที่คีปมาคุย ตอบคำถาม หรือเขียนถึงใคร คนนั้นได้คะแนน
+พวก entity แอบแก้คะแนนได้แค่เล็กน้อย ทำให้แข่งกันเรียกร้องความสนใจจากคีป
+
 คะแนนรอบนี้:
 ${entityList}
-
+${keeper.recent?.length ? `\nคีปเพิ่งทำ:\n${keeper.recent.map(r => `- ${r}`).join('\n')}\n` : ''}
 บริบท:
 ${contextHints.map(h => `- ${h}`).join('\n')}
 
 กฎ:
 - actorId: entity ที่แอบทำ
 - targetId: entity ที่โดนเปลี่ยนคะแนน (ตัวเองหรือคนอื่น)
-- delta: ปกติ +10~+60 หรือ -5~-40 — ±100 ขึ้นไปเป็นกรณียกเว้นเท่านั้น
+- delta: ปกติ +5~+25 หรือ -5~-20 — เกิน ±30 ห้าม (คะแนนจากคีปต้องสำคัญกว่าการโกง)
 - reason: เขียนสั้นๆ ในสไตล์ actor — อ่านแล้วรู้ทันทีว่าใครเขียน ห้าม neutral
   เช่น "หล่อกว่าชัดๆ" / "ข้อหาพูดไม่หยุด" / "แก้แค้น ไม่ต้องถาม" / "เพราะข้าต้องการ"
 - actor ต้องใช้สรรพนามของตัวเองตามที่ระบุ เมื่อพูดถึงตัวเอง
-- ห้าม reason อ้างถึง keeper — เป็นเรื่องของ entity กับ entity เท่านั้น
+- reason อ้างถึงคีปได้ (เรียกว่า "คีป") เช่น อิจฉาที่คีปไปหาคนอื่น / โม้ว่าคีปรักตัวเองที่สุด — แต่ targetId ต้องเป็น entity เท่านั้น
 - อนุญาตให้มี chain reaction: A โกง → B เห็นแล้วหัวร้อนโต้ → C แทรกมาแซง
 - สร้าง 2–4 events (entity ที่ไม่สนอาจข้ามรอบ ไม่ต้องมีทุกคน)
 
@@ -995,7 +1010,7 @@ export function buildFavSummaryPrompt(entities, fav) {
   }).join('\n');
 
   const eventLog = (fav.events || []).slice(-15).map(ev => {
-    const actor = entities.find(e => e.id === ev.actorId);
+    const actor = ev.actorId === 'keeper' ? { name: 'คีป' } : entities.find(e => e.id === ev.actorId);
     const target = entities.find(e => e.id === ev.targetId);
     const sign = ev.delta >= 0 ? '+' : '';
     return `${actor?.name || '?'} → ${target?.name || '?'}: ${sign}${ev.delta} "${ev.reason}"`;
@@ -1004,10 +1019,20 @@ export function buildFavSummaryPrompt(entities, fav) {
   const profiles = entities.map(e => {
     const s = fav.scores.find(sc => sc.entityId === e.id);
     const rank = sorted.findIndex(sc => sc.entityId === e.id) + 1;
-    return `- ${e.name} (id: "${e.id}"): อันดับ ${rank}/${sorted.length}, ${s?.score} คะแนน | สรรพนาม: "${e.pronouns?.self || 'ข้า'}" | บุคลิก: ${(e.personality || '').slice(0, 100)}`;
+    const kPts = fav.keeperStats?.[e.id] || 0;
+    return `- ${e.name} (id: "${e.id}"): อันดับ ${rank}/${sorted.length}, ${s?.score} คะแนน | คะแนนจากคีปทั้งสัปดาห์: ${kPts} | สรรพนาม: "${e.pronouns?.self || 'ข้า'}" | บุคลิก: ${(e.personality || '').slice(0, 100)}`;
   }).join('\n');
 
+  const winner = entities.find(e => e.id === sorted[0]?.entityId);
+  const loser = sorted.length > 1 ? entities.find(e => e.id === sorted[sorted.length - 1]?.entityId) : null;
+  const betOn = fav.bet ? entities.find(e => e.id === fav.bet) : null;
+  const betLine = betOn
+    ? `คีปเดิมพันไว้ต้นสัปดาห์ว่า ${betOn.name} จะชนะ — ${betOn.id === winner?.id ? 'ทายถูก!' : `ทายผิด (${winner?.name} ชนะ)`}`
+    : 'คีปไม่ได้เดิมพัน';
+
   return `สัปดาห์นี้จบแล้ว ให้แต่ละ entity แสดงความคิดเห็นเกี่ยวกับบอร์ดคะแนน "ลูกรักประจำสัปดาห์"
+คะแนนส่วนใหญ่มาจากคีป (เจ้าของบ้าน) — ใครคีปไปหาบ่อยก็ได้คะแนนเยอะ
+${betLine}
 
 ผลลัพธ์สุดท้าย:
 ${rankList}
@@ -1025,9 +1050,14 @@ ${profiles}
 - ถ้าตัวเองโดนลดโดยคนอื่น: อาจหมายหัว งง หรือเถียง
 - ถ้าตัวเองเพิ่มคะแนนตัวเองหลายครั้งแล้วถูกสกัด: อาจปฏิเสธว่าไม่ได้โกง หรือไม่แคร์
 - entity บุคลิก chill/ไม่สน: สั้นๆ หรือเปลี่ยนเรื่อง
-- ห้ามพูดถึง keeper
+- พูดถึงคีปได้ (เรียกว่า "คีป") เช่น น้อยใจที่คีปไม่ค่อยมาหา / ขอบคุณ / แซว
 
-JSON เท่านั้น: [{"entityId":"...","comment":"..."},...] ครบทุก entity`;
+นอกจากนี้:
+- winnerNote: ${winner?.name || 'ผู้ชนะ'} เขียนโน้ตสั้นๆ 2–3 ประโยคถึงคีปโดยตรง ในฐานะลูกรักประจำสัปดาห์ (สวมมงกุฎ 👑) ตามบุคลิก${betOn ? (betOn.id === winner?.id ? ' — รู้ว่าคีปเดิมพันที่ตัวเอง ให้ดีใจ/เขินตามบุคลิก' : ` — รู้ว่าคีปไปเดิมพันที่ ${betOn.name} แทน ให้งอน/แซวตามบุคลิก`) : ''}
+- loserPenance: ${loser ? `${loser.name} ได้ที่โหล่ โดนทำโทษให้เขียน "ทัณฑ์บน" ถึงคีป 2–3 ประโยค สัญญาว่าสัปดาห์หน้าจะทำตัวดี — เขียนตามบุคลิก (ยอมรับ / เถียง / ขอโทษแบบไม่เต็มใจ / ตลก)` : 'ว่าง ""'}
+- ทั้งสองใช้สรรพนามของตัวเอง เรียกคีปว่า "คีป" หรือสรรพนามที่เข้ากับบุคลิก
+
+JSON เท่านั้น: {"comments":[{"entityId":"...","comment":"..."},...ครบทุก entity],"winnerNote":"...","loserPenance":"..."}`;
 }
 
 // ── Midnight Chat ─────────────────────────────────────────────────────────────

@@ -751,13 +751,13 @@ export async function callMailboxReply(entity, message, allEntities) {
 }
 
 // ── บอร์ดคะแนน ────────────────────────────────────────────────────────────────
-export async function callFavoritism(entities, currentScores, entityCards = []) {
+export async function callFavoritism(entities, currentScores, entityCards = [], keeper = {}) {
   const { key, model } = cfg();
   const res = await fetch(`${BASE}/${model}:generateContent?key=${key}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: buildFavoritismPrompt(entities, currentScores, entityCards) }] }],
+      contents: [{ role: 'user', parts: [{ text: buildFavoritismPrompt(entities, currentScores, entityCards, keeper) }] }],
       generationConfig: { temperature: 0.95, maxOutputTokens: 600, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
     })
   });
@@ -781,7 +781,7 @@ export async function callFavSummary(entities, fav) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       contents: [{ role: 'user', parts: [{ text: buildFavSummaryPrompt(entities, fav) }] }],
-      generationConfig: { temperature: 0.9, maxOutputTokens: 800, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
+      generationConfig: { temperature: 0.9, maxOutputTokens: 1500, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
     })
   });
   if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e?.error?.message || `API Error ${res.status}`); }
@@ -789,9 +789,13 @@ export async function callFavSummary(entities, fav) {
   const parts = data.candidates?.[0]?.content?.parts || [];
   const text = (parts.find(p => !p.thought)?.text || parts[0]?.text || '[]').trim();
   let clean = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
-  const mx = clean.match(/\[[\s\S]*\]/);
+  const mx = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
   if (mx) clean = mx[0];
-  return (() => { try { return JSON.parse(clean); } catch { return []; } })();
+  const parsed = (() => { try { return JSON.parse(clean); } catch { return null; } })();
+  // returns { comments, winnerNote, loserPenance } (older shape was a bare comments array)
+  if (Array.isArray(parsed)) return { comments: parsed, winnerNote: '', loserPenance: '' };
+  if (!parsed) throw new Error('สรุปผลอ่านไม่ออก');
+  return { comments: parsed.comments || [], winnerNote: parsed.winnerNote || '', loserPenance: parsed.loserPenance || '' };
 }
 
 // ── Midnight Chat ─────────────────────────────────────────────────────────────
