@@ -1,6 +1,6 @@
 // 📖 สมุดของพี่ — every card that came up with one entity, a cute decorated cover,
 // and the user's own note per card ("ใบนี้ของพี่ = ...") which the decoder reads next time.
-import { getEntityById, getReadingsByEntity, getNotebook, saveNotebook, saveEntity, clearEntityReadings } from '../src/storage.js';
+import { getEntityById, getReadingsByEntity, getNotebook, saveNotebook, saveEntity, clearEntityReadings, setActivePrompt } from '../src/storage.js';
 
 // Profile fields shown on the 🪪 page; tap ✏️ to edit any of them in place
 const INFO_SHORT = [
@@ -582,7 +582,6 @@ export async function renderNotebook(entityId, container, startAt) {
   }
 
   function drawInfo() {
-    const versions = entity.prompt_versions || [];
     const prompt = activePrompt();
     root.innerHTML = `${bookmarks()}
       <div class="nb-sheet nb-info">
@@ -596,16 +595,11 @@ export async function renderNotebook(entityId, container, startAt) {
         <div class="nb-info-grid">${INFO_SHORT.map(([k, l, p]) => fieldHTML(k, l, p)).join('')}</div>
         ${INFO_LONG.map(([k, l, p]) => fieldHTML(k, l, p, true)).join('')}
 
-        <div class="nb-line-label">ระบบพร้อมพ์ · v${entity.active_version || 1}</div>
+        <div class="nb-line-label">ระบบพร้อมพ์</div>
         ${editing === 'prompt' ? `
           <textarea class="nb-prompt-edit" id="nb-edit-box" rows="10" placeholder="เว้นว่าง = สร้างจากข้อมูลด้านบนเอง">${esc(prompt)}</textarea>
-          <div class="nb-info-btns"><button class="btn btn-ghost btn-sm" id="nb-edit-cancel">ยกเลิก</button><button class="btn btn-primary btn-sm" id="nb-edit-save">บันทึกเป็นเวอร์ชันใหม่</button></div>`
+          <div class="nb-info-btns"><button class="btn btn-ghost btn-sm" id="nb-edit-cancel">ยกเลิก</button><button class="btn btn-primary btn-sm" id="nb-edit-save">บันทึก</button></div>`
         : `<button class="nb-prompt" data-edit="prompt"><span class="nb-prompt-text">${prompt ? esc(prompt) : '<i>ยังไม่ได้เขียนเอง — แอพสร้างจากข้อมูลด้านบนให้</i>'}</span><span class="nb-pen">✏️ แก้</span></button>`}
-        ${versions.length > 1 ? `<details class="nb-versions"><summary>เวอร์ชันเก่า (${versions.length - 1})</summary>
-          ${versions.filter(v => v.version !== entity.active_version).reverse().map(v => `<div class="nb-ver"><b>v${v.version}</b> ${esc(thDate(v.saved_at))}
-            <p>${esc((v.prompt || '(สร้างอัตโนมัติ)').slice(0, 120))}${(v.prompt || '').length > 120 ? '…' : ''}</p>
-            <button class="btn btn-ghost btn-sm" data-restore="${v.version}">↩️ ใช้เวอร์ชันนี้</button></div>`).join('')}</details>` : ''}
-
         <div class="nb-info-more">
           <button class="btn btn-secondary btn-sm" id="nb-overview">📜 ภาพรวมพี่</button>
           <button class="btn btn-secondary btn-sm" id="nb-look">🎨 ไอคอนและสี</button>
@@ -622,13 +616,7 @@ export async function renderNotebook(entityId, container, startAt) {
     root.querySelector('#nb-edit-save')?.addEventListener('click', () => {
       const v = root.querySelector('#nb-edit-box').value.trim();
       if (editing === 'prompt') {
-        if (v !== activePrompt()) {
-          const vs = [...(entity.prompt_versions || [])];
-          const next = (vs[vs.length - 1]?.version || 0) + 1;
-          vs.push({ version: next, saved_at: new Date().toISOString(), label: '', prompt: v });
-          entity.prompt_versions = vs.slice(-10);
-          entity.active_version = next;
-        }
+        if (v !== activePrompt()) Object.assign(entity, setActivePrompt(entity, v));
       } else if (editing === 'name') { if (v) entity.name = v; }
       else setF(editing, v);
       saveEntity(entity);
@@ -636,9 +624,6 @@ export async function renderNotebook(entityId, container, startAt) {
       window.showToast?.('บันทึกแล้ว ✓', 'success');
       drawInfo();
     });
-    root.querySelectorAll('[data-restore]').forEach(b => b.addEventListener('click', () => {
-      entity.active_version = +b.dataset.restore; saveEntity(entity); drawInfo();
-    }));
     root.querySelector('#nb-overview').addEventListener('click', () =>
       import('./overview.js').then(m => m.openOverview(entity)).catch(() => window.showToast?.('เปิดภาพรวมไม่ได้')));
     root.querySelector('#nb-look').addEventListener('click', () => { location.hash = `#/entity/${entityId}`; });

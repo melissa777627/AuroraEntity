@@ -13,6 +13,20 @@ export function saveEntity(entity) {
     return arr;
   });
 }
+// A พี่ keeps exactly one system prompt — the one in use. Old versions are dropped so they can't mix in.
+export function onlyActivePrompt(entity) {
+  const active = entity.prompt_versions?.find(v => v.version === entity.active_version);
+  return { ...entity, prompt_versions: active ? [{ ...active, version: 1 }] : [], active_version: 1 };
+}
+export function setActivePrompt(entity, prompt) {
+  return { ...entity, prompt_versions: [{ version: 1, saved_at: new Date().toISOString(), label: '', prompt }], active_version: 1 };
+}
+export function pruneOldPromptVersions() {
+  const list = get('entities');
+  if (!Array.isArray(list)) return;
+  if (!list.some(e => (e.prompt_versions?.length || 0) > 1 || (e.prompt_versions?.length && e.active_version !== 1))) return;
+  set('entities', list.map(onlyActivePrompt));
+}
 export function deleteEntity(id) { update('entities', arr => (arr || []).filter(e => e.id !== id)); }
 export function getEntityById(id) { return getEntities().find(e => e.id === id) || null; }
 

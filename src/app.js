@@ -1,4 +1,4 @@
-import { getEntities, getSettings, getEntityVibe, saveEntityVibe, hasUnreadGrievance, hasUnreadLounge, hasUnreadBackstage } from './storage.js';
+import { getEntities, getSettings, getEntityVibe, saveEntityVibe, hasUnreadGrievance, hasUnreadLounge, hasUnreadBackstage, pruneOldPromptVersions } from './storage.js';
 import { callEntityVibe } from './api.js';
 import { getMoonPhase } from './moonphase.js';
 import { renderHome } from '../components/home.js';
@@ -276,6 +276,7 @@ function clearFeatureCache() {
 window.addEventListener('DOMContentLoaded', async () => {
   clearFeatureCache();
   await seedEntities();
+  pruneOldPromptVersions();
   renderFixed();
   prefetchBackstageEpisodes(); // generate episode ที่ถึงเวลาแล้วทันที
   prefetchMidnightChat(); // generate ทันทีถ้าเป็นช่วงเที่ยงคืน

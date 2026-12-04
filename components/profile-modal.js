@@ -1,4 +1,4 @@
-import { saveEntity, deleteEntity, getEntityById } from '../src/storage.js';
+import { saveEntity, deleteEntity, getEntityById, setActivePrompt, onlyActivePrompt } from '../src/storage.js';
 import { navigate, showToast } from '../src/app.js';
 
 const PRESET_COLORS = ['#c8a4d4','#a4c8d4','#a4d4a8','#d4c8a4','#d4a4a4','#a4a4d4','#d4a4c8','#c4b8a8'];
@@ -125,18 +125,13 @@ export function renderProfilePage(entityId, container) {
 
         <!-- ── System Prompt ── -->
         <div class="profile-section">
-          <div class="profile-section-title">System Prompt (Version ${entity.active_version || 1})</div>
+          <div class="profile-section-title">System Prompt</div>
           <p style="font-size:0.78rem;color:var(--text-soft);margin-bottom:10px">
             ถ้าเว้นว่าง จะ generate จากข้อมูล profile ด้านบนอัตโนมัติ
           </p>
           <div class="form-group">
             <textarea class="textarea input" id="prompt-input" style="min-height:160px" placeholder="ถ้าต้องการกำหนด system prompt เอง ใส่ที่นี่...">${esc(entity.prompt_versions?.find(v => v.version === entity.active_version)?.prompt || '')}</textarea>
           </div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <button class="btn btn-ghost" id="view-history-btn" style="font-size:0.8rem">📜 ดูประวัติ prompt</button>
-            <span style="font-size:0.75rem;color:var(--text-soft)">${entity.prompt_versions?.length || 1} version(s) บันทึกไว้</span>
-          </div>
-          <div id="prompt-history-panel" style="display:none;margin-top:12px"></div>
         </div>
 
         <!-- ── Actions ── -->
@@ -205,55 +200,14 @@ export function renderProfilePage(entityId, container) {
   });
 }
 
-function renderPromptHistory(panel, entity) {
-  const versions = entity.prompt_versions || [];
-  if (!versions.length) { panel.innerHTML = '<p style="font-size:0.82rem;color:var(--text-soft)">ยังไม่มีประวัติ</p>'; return; }
-  panel.innerHTML = `
-    <div class="version-timeline">
-      ${versions.slice().reverse().map(v => `
-        <div class="version-item${v.version === entity.active_version ? ' active' : ''}">
-          <div class="version-meta">
-            <span class="version-label">v${v.version}</span>
-            ${v.label ? `<span>—</span><span>${esc(v.label)}</span>` : ''}
-            ${v.version === entity.active_version ? '<span class="version-active-badge">ใช้งานอยู่</span>' : ''}
-            <span style="margin-left:auto">${formatDate(v.saved_at)}</span>
-          </div>
-          <div style="font-size:0.78rem;color:var(--text-soft);max-height:60px;overflow:hidden;line-height:1.5">
-            ${esc(v.prompt || '(auto-generate)')}
-          </div>
-          ${v.version !== entity.active_version ? `
-            <button class="btn btn-ghost" style="font-size:0.75rem;margin-top:6px" data-restore="${v.version}">
-              ↩️ ใช้ version นี้
-            </button>` : ''}
-        </div>
-      `).join('')}
-    </div>`;
-
-  panel.querySelectorAll('[data-restore]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const ver = parseInt(btn.dataset.restore);
-      if (!confirm(`ต้องการใช้ v${ver} ไหม?`)) return;
-      entity.active_version = ver;
-      saveEntity(entity);
-      showToast(`เปลี่ยนเป็น v${ver} แล้ว`, 'success');
-      panel.style.display = 'none';
-    });
-  });
-}
-
 function buildEntityFromForm(container, entity, isNew) {
   const promptText = container.querySelector('#prompt-input').value.trim();
   const now = new Date().toISOString();
-  let versions = [...(entity.prompt_versions || [])];
-  let activeVersion = entity.active_version || 1;
-
-  // Save new prompt version if changed
-  const activePrompt = versions.find(v => v.version === activeVersion)?.prompt || '';
-  if (promptText !== activePrompt && (promptText || activePrompt)) {
-    activeVersion = (versions[versions.length - 1]?.version || 0) + 1;
-    versions.push({ version: activeVersion, saved_at: now, label: '', prompt: promptText });
-    if (versions.length > 10) versions = versions.slice(-10);
-  }
+  // Only the prompt in use is kept — saving a change replaces it (no old versions)
+  const activePrompt = entity.prompt_versions?.find(v => v.version === entity.active_version)?.prompt || '';
+  const promptPart = promptText !== activePrompt || !entity.prompt_versions?.length
+    ? setActivePrompt(entity, promptText)
+    : onlyActivePrompt(entity);
 
   return {
     ...entity,
@@ -272,8 +226,8 @@ function buildEntityFromForm(container, entity, isNew) {
     icon: container.querySelector('.icon-option.selected')?.dataset.icon || entity.icon || '🌸',
     color_primary: container.querySelector('#color-primary-input').value,
     color_secondary: container.querySelector('#color-secondary-input').value,
-    prompt_versions: versions.length ? versions : [{ version: 1, saved_at: now, label: 'ต้นฉบับ', prompt: promptText }],
-    active_version: activeVersion,
+    prompt_versions: promptPart.prompt_versions,
+    active_version: 1,
     created_at: entity.created_at || now
   };
 }
