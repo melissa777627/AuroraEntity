@@ -1,29 +1,17 @@
-import { getEntities, getBackstageEpisodes, saveBackstageEpisodes, getMidnightChat, saveMidnightChat, saveBackstageLastViewed } from '../src/storage.js';
+import { getEntities, getBackstageEpisodes, saveBackstageEpisodes, getMidnightChat, saveMidnightChat, saveBackstageLastViewed, getBackstageMemory, addBackstageMemory, getReadings, getNotebook, getFavoritism, getDailyPoll, get, set } from '../src/storage.js';
+import { getMoonPhase } from '../src/moonphase.js';
 import { callBackstage, callMidnightChat, callMidnightInteractivePrompt, callMidnightReply } from '../src/api.js';
 
-const TONES = [
-  'เป็นห่วงแบบผิดจุด','เถียงกันเรื่อง keeper','วางแผนแอบช่วย',
-  'นินทาด้วยความรัก','เรื่องของตัวเองล้วนๆ',
-  'ระแวงว่า keeper หายไปไหน','เดิมพันเรื่อง keeper','อิจฉากันเอง',
-  'เหนื่อยกับ keeper แบบยังรัก','drift ออกนอกเรื่อง','Nostalgic',
-  'ปกป้อง keeper จากกันเอง','สอนกันเรื่อง keeper','ตกใจเรื่อง keeper',
-  'แข่งว่าใครเข้าใจ keeper มากกว่า','Fangirl เรื่อง keeper',
-  'คิดถึง keeper ตอน keeper ไม่มา','ลางบอกเหตุ','โกรธ keeper แต่ไม่ยอมรับ',
-  'ขำ keeper แต่ไม่บอก','รู้สึกผิดแต่ไม่ยอมรับ','เถียงกันว่า keeper ผิดหรือถูก',
-  'เอา keeper มาเป็นตัวอย่างในทุกเรื่อง','ใครจะเป็นคนบอก keeper',
-  'keeper กำลังจะทำพลาดแต่ห้ามไม่ได้','เชื่อว่า keeper ส่งสัญญาณมา แต่แปลผิดกันหมด',
-  'ถกกันว่า keeper เป็นประเภทไหน','พิสูจน์ว่าตัวเองไม่แคร์ keeper แต่ทำไม่ได้',
-  'รอให้ keeper ถามก่อน','แย่งกันเป็นผู้เชี่ยวชาญ keeper แต่มั่วกันหมด',
-];
+const BS_DATA_VERSION = 3; // v3: channeled from a card spread
 
-const INCOMPATIBLE_MIXES = [
-  ['Fangirl เรื่อง keeper', 'ลางบอกเหตุ'],
-  ['drift ออกนอกเรื่อง', 'วางแผนแอบช่วย'],
-];
-
-const GIMMICKS = ['A','B','D','E','F','G','H','I','J','K','L','M','N','O','P','Q','R','S','T','U'];
-const INTERJECTION_TYPES = [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25];
-const BS_DATA_VERSION = 2;
+// cards per episode: 1 topic card + one per stretch of conversation
+const SPREAD_SIZE = { morning: 3, afternoon: 4, night: 4, latenight: 5 };
+const SLOT_MOOD = {
+  morning: 'ตอนเช้า — เพิ่งตื่น งัวเงีย ประโยคสั้น คุยไม่นาน',
+  afternoon: 'ตอนบ่าย — ว่างๆ คุยเล่นสบายๆ',
+  night: 'ตอนค่ำ — อยู่กันพร้อมหน้า คุยได้ยาวขึ้น',
+  latenight: 'ดึกแล้ว — เสียงเบาลง คุยเรื่องที่ลึกขึ้น จริงใจขึ้น',
+};
 
 const SLOTS = [
   { id: 'morning',   startRange: [7*60, 9*60+30] },
@@ -80,64 +68,200 @@ function buildSlotStartTime(slot) {
   return dayStart + minutes * 60000;
 }
 
-function pickTones() {
-  const t1 = pick(TONES);
-  if (Math.random() < 0.4) {
-    const candidates = TONES.filter(t => t !== t1 && !INCOMPATIBLE_MIXES.some(pair => pair.includes(t1) && pair.includes(t)));
-    if (candidates.length) return [t1, pick(candidates)];
-  }
-  return [t1];
+function drawSpread(pool, n) {
+  return shuffle(pool).slice(0, n).map(c => ({ ...c, reversed: Math.random() < 0.25 }));
 }
 
-function pickEntities(all) {
-  const count = randInt(2, Math.min(all.length, 7));
-  return shuffle(all).slice(0, count);
+// First card decides the room: Major → keeper, Cups → feelings (AI reads whether about keeper or each other), else house
+function topicOf(card) {
+  if (card.suit === 'Major') return 'keeper';
+  if (card.suit === 'Cups') return 'either';
+  return 'house';
 }
 
-function pickInterjector(mainEntityIds, all, interjType) {
-  const others = all.filter(e => !mainEntityIds.includes(e.id));
-  if (!others.length) return null;
-  const outgoingTypes = [1, 3, 6, 7, 9, 11, 12, 13, 15, 20, 23, 25];
-  if (outgoingTypes.includes(interjType)) {
-    const loud = others.filter(e => /ซน|เฮฮา|กวนตีน|แซว|พลังงานสูง|วุ่นวาย|ตลก|แรง/.test(e.personality || ''));
-    if (loud.length) return pick(loud);
-  }
-  return pick(others);
+function daysBetween(fromDate, toDate) {
+  return Math.round((new Date(toDate).getTime() - new Date(fromDate).getTime()) / 86400000);
+}
+function readingTime(r) {
+  const ts = parseInt(String(r.id || '').split('_')[1], 10);
+  return Number.isFinite(ts) ? ts : new Date(r.date).getTime();
 }
 
-async function generateEpisode(slot, allEntities, cardsPool, mainEntities) {
-  if (!mainEntities) mainEntities = pickEntities(allEntities);
-  const mainIds = mainEntities.map(e => e.id);
-  const tones = pickTones();
-  const gimmick = Math.random() < 0.4 ? pick(GIMMICKS) : null;
+// What the app actually knows — the only facts about keeper the episode may use
+function buildRoster(allEntities, cards) {
+  const readings = getReadings();
+  const today = todayBKK();
+  return allEntities.map(e => {
+    const mine = readings.filter(r => r.entity_id === e.id && r.messages?.length);
+    const last = mine[mine.length - 1];
+    const nb = getNotebook(e.id);
+    const affinity = cards.map(c => {
+      const n = mine.filter(r => r.cards?.some(x => x.id === c.id)).length;
+      const note = (nb.notes?.[c.id] || '').trim();
+      return (n || note) ? { name: c.nameTH || c.name, n, note } : null;
+    }).filter(Boolean);
+    return {
+      entity: e,
+      lastDaysAgo: last?.date ? Math.max(0, daysBetween(last.date, today)) : null,
+      todayCount: mine.filter(r => r.date === today).length,
+      recentTopics: mine.slice(-3).map(r => (r.question || '').trim().slice(0, 60)).filter(Boolean),
+      signs: (nb.signs?.calling || []).slice(0, 3).map(s => `${s.e || ''} ${s.text || ''}`.trim()),
+      affinity,
+    };
+  });
+}
 
-  const cards = mainEntities.map(() => pick(cardsPool));
+const MAX_EVENTS = 2;
+// last-viewed time from before this visit — opening the page updates it, and that visit mustn't count as "listened"
+let viewedBeforeVisit = null;
 
-  const useInterjection = Math.random() < 0.6;
-  let interjection = null;
-  if (useInterjection) {
-    const interjType = pick(INTERJECTION_TYPES);
-    const interjector = pickInterjector(mainIds, allEntities, interjType) || pick(mainEntities);
-    interjection = { type: interjType, entityId: interjector.id, name: interjector.name };
+// Each event fires only when the spread or something real calls for it. Card-driven ones come first.
+function collectEvents({ slot, cards, topic, allEntities, prevEpisodes, memory, state }) {
+  const name = id => allEntities.find(e => e.id === id)?.name || '?';
+  const today = todayBKK();
+  const cardEvents = [];
+  const realEvents = [];
+
+  // 🃏 Knight mid-spread → someone walks in
+  cards.forEach((c, i) => {
+    if (i > 0 && /Knight/i.test(c.name || '')) {
+      cardEvents.push({ text: `ในช่วงที่ ${i} มีพี่อีกคนเดินเข้ามาร่วมวง (ยังไม่ได้อยู่ในวงตั้งแต่แรก) — เลือกคนที่บุคลิกตรงกับพลังงานของไพ่ใบที่ ${i + 1}` });
+    }
+  });
+
+  // 🃏 a card that came up in a recent episode → that thread comes back
+  for (const c of cards) {
+    const past = [...memory].reverse().find(m => m.cards?.includes(c.id));
+    if (past) {
+      cardEvents.push({ text: `เรื่องเก่าวนกลับมา: "${past.summary}" — มีคนทักว่าเรื่องนี้อีกแล้วเหรอ แล้วเรื่องค้างนั้นกลับมาคุยต่อในทางที่ไพ่ใบนี้พาไป` });
+      break;
+    }
   }
 
-  const rawMessages = await callBackstage(mainEntities, cards, tones, gimmick, interjection);
+  const prevEp = prevEpisodes[prevEpisodes.length - 1];
+  const lastViewed = viewedBeforeVisit ?? (get('backstage_last_viewed') || 0);
 
-  const revealInterval = randInt(REVEAL_INTERVAL_MIN, REVEAL_INTERVAL_MAX);
-  const startTime = buildSlotStartTime(slot);
-
-  const messages = [];
-  let cumDelay = 0;
-  for (let i = 0; i < rawMessages.length; i++) {
-    messages.push({ ...rawMessages[i], revealDelay: cumDelay });
+  // 👀 keeper really listened to the previous episode (at most once a day)
+  if (prevEp && lastViewed >= prevEp.startTime && state.listenerDate !== today) {
+    realEvents.push({ key: 'listener', text: 'มีคนรู้สึกขึ้นมาว่าตอนที่คุยกันรอบก่อน เหมือนมีใครแอบฟังอยู่ — ไม่มีใครแน่ใจ บางคนขนลุก บางคนหาว่าคิดไปเอง' });
   }
+
+  // 💬 keeper talked to someone since the last episode (only when the room is on keeper)
+  if (topic !== 'house') {
+    const since = prevEp?.startTime || Date.now() - 6 * 3600000;
+    const recent = getReadings().filter(r => r.messages?.length && readingTime(r) > since);
+    const last = recent[recent.length - 1];
+    if (last && allEntities.some(e => e.id === last.entity_id)) {
+      realEvents.push({ key: 'chatted', entityId: last.entity_id, text: `${name(last.entity_id)} เพิ่งคุยกับคีปมา — ${name(last.entity_id)} ต้องอยู่ในวง และเล่าให้คนอื่นฟังว่าคีปมาหา (บอกแค่หัวข้อกว้างๆ ห้ามยกคำถามมาพูด)` });
+    }
+  }
+
+  // 🐦 keeper logged seeing someone's sign in the last 3 days
+  for (const e of allEntities) {
+    const S = getNotebook(e.id).signs;
+    const seen = (S?.log || []).filter(l => !(state.usedSigns || []).includes(l.id) && Date.now() - new Date(l.date).getTime() < 3 * 86400000);
+    const l = seen[seen.length - 1];
+    if (!l) continue;
+    const call = (S.calling || []).find(c => c.id === l.what);
+    const what = call ? `${call.e} ${call.text}` : (l.text || 'สัญญาณ');
+    realEvents.push({ key: 'sign', signId: l.id, entityId: e.id, text: `คีปจดว่าเห็น "${what}"${l.text && call ? ` (${l.text})` : ''} — ${e.name} อยู่ในวงและรู้ว่าคีปเห็นแล้ว ปฏิกิริยาจะดีใจ เขิน หรือทำเป็นไม่รู้ ให้ไพ่เป็นตัวบอก ห้ามฟันธงว่าเป็นฝีมือตัวเอง` });
+    break;
+  }
+
+  // 🏠 something real from the other rooms
+  const fav = getFavoritism();
+  if (fav?.scores?.length > 1 && fav.weekStart) {
+    const sorted = [...fav.scores].sort((a, b) => b.score - a.score);
+    if (sorted[0].score > sorted[1].score) {
+      realEvents.push({ key: 'board', text: `บอร์ดลูกรักสัปดาห์นี้ ${name(sorted[0].entityId)} นำอยู่ (${sorted[0].score} คะแนน) ส่วน ${name(sorted[sorted.length - 1].entityId)} อยู่ท้าย — ถ้าคนเหล่านี้อยู่ในวง คนนำอาจโม้ คนท้ายอาจบ่น` });
+    }
+  }
+  const poll = getDailyPoll();
+  if (poll?.date === todayBKK() && poll.entityVotes?.length) {
+    const tally = {};
+    [...poll.entityVotes.map(v => v.votedFor), poll.userVote].filter(Boolean).forEach(v => { tally[v] = (tally[v] || 0) + 1; });
+    const top = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
+    if (top) realEvents.push({ key: 'poll', text: `วันนี้ศาลเตี้ยชี้ตัวถามว่า "${poll.question}" แล้ว ${top[0]} โดนชี้มากที่สุด — มีคนหยิบมาแซวหรือบ่น` });
+  }
+
+  // 🎂 a real anniversary with keeper (first chat) — 1 month, 100 days, and every 100 after
+  for (const e of allEntities) {
+    const first = getReadings().find(r => r.entity_id === e.id && r.messages?.length);
+    if (!first?.date) continue;
+    const d = daysBetween(first.date, today);
+    const label = d === 30 ? 'ครบ 1 เดือน' : d > 0 && d % 100 === 0 ? `ครบ ${d} วัน` : d > 0 && d % 365 === 0 ? `ครบ ${d / 365} ปี` : '';
+    if (label && !(state.anniv || []).includes(`${e.id}:${d}`)) {
+      realEvents.push({ key: 'anniv', annivKey: `${e.id}:${d}`, entityId: e.id, text: `วันนี้${label}ที่คีปมาคุยกับ ${e.name} ครั้งแรก — ${e.name} อยู่ในวง มีคนพูดถึงเรื่องนี้` });
+      break;
+    }
+  }
+
+  const picked = cardEvents.slice(0, MAX_EVENTS);
+  const pool = shuffle(realEvents);
+  while (picked.length < MAX_EVENTS && pool.length) picked.push(pool.shift());
+  return picked;
+}
+
+// Siblings who haven't been heard in a while get a nudge, so the most-chatted one doesn't own every episode
+function quietOnes(allEntities, memory) {
+  const recent = memory.slice(-3);
+  if (recent.length < 3) return [];
+  const heard = new Set(recent.flatMap(m => m.cast || []));
+  return allEntities.filter(e => !heard.has(e.id)).map(e => e.name);
+}
+
+function moonMood(slot) {
+  if (slot.id !== 'night' && slot.id !== 'latenight') return '';
+  const m = getMoonPhase();
+  if (m.nameTH === 'พระจันทร์เต็มดวง') return 'คืนนี้พระจันทร์เต็มดวง (จริง) — บรรยากาศคึกกว่าปกติ ใจคนเปิดง่าย พูดอะไรตรงๆ ออกมามากกว่าปกติ';
+  if (m.nameTH === 'พระจันทร์ดับ') return 'คืนนี้เดือนมืด (จริง) — บ้านเงียบกว่าปกติ เสียงเบา บางคนพูดสิ่งที่ปกติไม่พูด';
+  return '';
+}
+
+async function generateEpisode(slot, allEntities, cardsPool, prevEpisodes = []) {
+  const cards = drawSpread(cardsPool, SPREAD_SIZE[slot.id] || 4);
+  const topic = topicOf(cards[0]);
+  const roster = buildRoster(allEntities, cards);
+  const memory = getBackstageMemory().slice(-4);
+  const state = get('backstage_state') || {};
+  const events = collectEvents({ slot, cards, topic, allEntities, prevEpisodes, memory, state });
+  if (events.length < MAX_EVENTS && topic !== 'house' && Math.random() < 0.25) {
+    events.push({ text: 'ข้อความสุดท้าย: คนหนึ่งพูดประโยคเดียวที่เหมือนตั้งใจให้คีปได้ยิน — มาจากไพ่ใบสุดท้าย ไม่ใช่คำแนะนำ ไม่ใช่ปรัชญา' });
+  }
+
+  const res = await callBackstage({
+    roster, cards, topic, memory, events: events.map(e => e.text),
+    mood: [SLOT_MOOD[slot.id] || '', moonMood(slot)].filter(Boolean).join(' / '),
+    quiet: quietOnes(allEntities, getBackstageMemory()),
+  });
+
+  const ids = new Set(allEntities.map(e => e.id));
+  const messages = res.messages
+    .filter(m => ids.has(m.entityId) && (m.text || '').trim())
+    .map(m => ({ entityId: m.entityId, text: m.text.trim(), revealDelay: 0 }));
+  if (messages.length < 4) throw new Error('บทสนทนาสั้นเกินไป');
+
+  const cast = [...new Set(messages.map(m => m.entityId))];
+  const mode = topic !== 'either' ? topic : (res.topic === 'keeper' ? 'keeper' : 'house');
+  if (res.summary) addBackstageMemory({ date: todayBKK(), slot: slot.id, mode, summary: res.summary, cards: cards.map(c => c.id), cast });
+
+  // remember one-off events so they don't fire again
+  const next = { ...state };
+  events.forEach(e => {
+    if (e.key === 'listener') next.listenerDate = todayBKK();
+    if (e.signId) next.usedSigns = [...(next.usedSigns || []), e.signId].slice(-30);
+    if (e.annivKey) next.anniv = [...(next.anniv || []), e.annivKey].slice(-30);
+  });
+  set('backstage_state', next);
 
   return {
     id: `ep_${slot.id}`,
     slot: slot.id,
-    startTime,
-    tones,
-    entityIds: mainIds,
+    startTime: buildSlotStartTime(slot),
+    mode,
+    cards: cards.map(c => ({ id: c.id, name: c.name, nameTH: c.nameTH, reversed: c.reversed })),
+    summary: res.summary,
+    entityIds: cast,
     messages,
     generated: true,
   };
@@ -194,11 +318,17 @@ function renderEpisode(episode, allEntities, prevCount = 0) {
 
   const lockedHtml = '';
 
-  const endHtml = !nextLocked && visible.length === episode.messages.length
-    ? `<div class="bs-end-hint">✦ บทสนทนาเงียบลงไปแล้ว</div>`
+  const isDone = !nextLocked && visible.length === episode.messages.length;
+  const channeled = !!episode.cards?.length;
+  const startHtml = channeled ? `<div class="bs-fade">░ …ได้ยินเสียงคุยกันแว่วๆ ░</div>` : '';
+  const cardsHtml = channeled
+    ? `<details class="bs-cards"><summary>🃏</summary><div class="bs-cards-list">${episode.cards.map(c => `<span class="bs-card-chip">${esc(c.nameTH || c.name)}${c.reversed ? ' ↺' : ''}</span>`).join('')}</div></details>`
     : '';
+  const endHtml = !isDone ? ''
+    : channeled ? `<div class="bs-fade">░ …เสียงเบาลงจนไม่ได้ยิน ░</div>${cardsHtml}`
+    : `<div class="bs-end-hint">✦ บทสนทนาเงียบลงไปแล้ว</div>`;
 
-  return msgHtml + lockedHtml + endHtml;
+  return startHtml + msgHtml + lockedHtml + endHtml;
 }
 
 export async function renderBackstage(container, sub) {
@@ -207,6 +337,7 @@ export async function renderBackstage(container, sub) {
     container.innerHTML = `<div class="page"><div class="empty-state"><div class="empty-icon">👁</div><p>ยังไม่มีตน — เพิ่มตนก่อนนะ</p></div></div>`;
     return;
   }
+  viewedBeforeVisit = get('backstage_last_viewed') || 0;
   saveBackstageLastViewed();
 
   if (sub === 'midnight') {
@@ -276,18 +407,16 @@ export async function renderBackstage(container, sub) {
       if (alreadyExists) continue;
       if (!bypassTime && nowMin < slot.startRange[0]) continue;
 
-      const mainEntities = pickEntities(allEntities);
-
       if (!saved.episodes.length) {
         const loadDiv = document.createElement('div');
         loadDiv.className = 'bs-episode';
         epContainer.innerHTML = '';
         epContainer.appendChild(loadDiv);
-        showGeneratingState(loadDiv, mainEntities);
+        showGeneratingState(loadDiv, allEntities);
       }
 
       try {
-        const ep = await generateEpisode(slot, allEntities, cardsPool, mainEntities);
+        const ep = await generateEpisode(slot, allEntities, cardsPool, saved.episodes);
         if (bypassTime) ep.startTime = Date.now() - (REVEAL_INTERVAL_MAX * 60 * 1000 * 8);
         saved.episodes.push(ep);
         saveBackstageEpisodes(saved);
@@ -310,14 +439,14 @@ export async function renderBackstage(container, sub) {
   function showGeneratingState(div, entities) {
     const hint = document.createElement('div');
     hint.className = 'bs-generating';
-    hint.textContent = 'กำลังแอบดู...';
+    hint.textContent = 'กำลังแนบหูฟัง...';
     div.appendChild(hint);
 
     let secs = 0;
     const timer = setInterval(() => {
       if (!document.contains(hint)) { clearInterval(timer); return; }
       secs++;
-      hint.textContent = `กำลังแอบดู... (${secs} วิ)`;
+      hint.textContent = `กำลังแนบหูฟัง... (${secs} วิ)`;
     }, 1000);
 
     const widths = [60, 75, 45, 82, 55, 70, 40, 68];
@@ -518,7 +647,7 @@ export async function prefetchBackstageEpisodes() {
   } catch { return; }
 
   try {
-    const ep = await generateEpisode(dueSlot, allEntities, cardsPool);
+    const ep = await generateEpisode(dueSlot, allEntities, cardsPool, saved.episodes);
     saved.episodes.push(ep);
     saveBackstageEpisodes(saved);
   } catch {}

@@ -194,6 +194,9 @@ export function hasUnreadLounge() {
 
 export function getBackstageEpisodes() { return get('backstage_episodes') || null; }
 export function saveBackstageEpisodes(data) { set('backstage_episodes', data); }
+// what was overheard in recent episodes, so the house storyline carries on instead of resetting
+export function getBackstageMemory() { return get('backstage_memory') || []; }
+export function addBackstageMemory(item) { update('backstage_memory', arr => [...(arr || []), item].slice(-8)); }
 export function saveBackstageLastViewed() { set('backstage_last_viewed', Date.now()); }
 export function hasUnreadBackstage() {
   const data = getBackstageEpisodes();

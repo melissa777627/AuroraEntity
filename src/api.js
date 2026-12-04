@@ -583,25 +583,28 @@ export async function callComfort(entity, allEntities, worry, onChunk) {
   return full;
 }
 
-export async function callBackstage(entities, cards, tones, gimmick, interjection) {
+// ctx = { roster, cards, topic, mood, memory, events, quiet } → { topic, summary, messages }
+export async function callBackstage(ctx) {
   const { key, model } = cfg();
   const res = await fetch(`${BASE}/${model}:generateContent?key=${key}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: buildBackstagePrompt(entities, cards, tones, gimmick, interjection) }] }],
-      generationConfig: { temperature: 0.78, maxOutputTokens: Math.max(1500, entities.length * 500), responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
+      contents: [{ role: 'user', parts: [{ text: buildBackstagePrompt(ctx) }] }],
+      generationConfig: { temperature: 0.8, maxOutputTokens: 3000, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } }
     })
   });
   if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e?.error?.message || `API Error ${res.status}`); }
   const data = await res.json();
-  const text = (data.candidates?.[0]?.content?.parts?.[0]?.text || '[]').trim();
+  const parts = data.candidates?.[0]?.content?.parts || [];
+  const text = (parts.find(p => !p.thought)?.text || parts[0]?.text || '{}').trim();
   let clean = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
-  const m = clean.match(/\[[\s\S]*\]/);
+  const m = clean.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
   if (m) clean = m[0];
-  const parsed = (() => { try { return JSON.parse(clean); } catch { return []; } })();
-  if (!Array.isArray(parsed) || !parsed.length) throw new Error('API คืน messages ว่าง — ลองใหม่');
-  return parsed;
+  const parsed = (() => { try { return JSON.parse(clean); } catch { return null; } })();
+  const messages = Array.isArray(parsed) ? parsed : parsed?.messages;
+  if (!Array.isArray(messages) || !messages.length) throw new Error('API คืน messages ว่าง — ลองใหม่');
+  return { summary: (!Array.isArray(parsed) && parsed?.summary) || '', topic: (!Array.isArray(parsed) && parsed?.topic) || '', messages };
 }
 
 export async function callDailyQuestion(entity, gimmick) {

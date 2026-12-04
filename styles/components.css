@@ -3358,3 +3358,12 @@ details[open] .poll-details-summary::before { content: '▾ '; }
 .fav-penance-card { border: 1.5px dashed #c0616b; border-radius: 12px; padding: 12px; margin: 4px 0 16px; background: rgba(192,97,107,0.05); }
 .fav-penance-title { font-size: 0.8rem; font-weight: 600; color: #c0616b; margin-bottom: 6px; }
 .fav-penance-text { font-size: 0.85rem; line-height: 1.6; color: var(--text-primary); font-style: italic; }
+
+/* 👁 channeled backstage: fade lines + hidden card reveal */
+.bs-fade { text-align: center; font-size: 0.72rem; color: var(--text-soft); letter-spacing: 0.04em; opacity: 0.75; padding: 8px 0; font-style: italic; }
+.bs-cards { text-align: center; margin: 2px 0 8px; }
+.bs-cards > summary { list-style: none; cursor: pointer; font-size: 0.9rem; opacity: 0.45; display: inline-block; padding: 2px 8px; }
+.bs-cards > summary::-webkit-details-marker { display: none; }
+.bs-cards[open] > summary { opacity: 0.8; }
+.bs-cards-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
+.bs-card-chip { font-size: 0.7rem; color: var(--text-soft); background: var(--bg-secondary); border-radius: 99px; padding: 3px 10px; }
