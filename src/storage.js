@@ -177,7 +177,7 @@ export function addComfortToHistory(entry) {
 export function hasUnreadPostcard() {
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Bangkok' });
   const p = getDailyPostcard();
-  return !p || p.date !== today;
+  return !p || p.date !== today || !p.text?.trim();
 }
 export function hasNewFavoritismEvents() {
   const fav = getFavoritism();

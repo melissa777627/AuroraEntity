@@ -458,19 +458,10 @@ export async function callOffering(entity, card) {
 }
 
 export async function callPostcard(entity, card) {
-  const { key, model } = cfg();
-  const res = await fetch(`${BASE}/${model}:generateContent?key=${key}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: buildPostcardSystemPrompt(entity) }] },
-      contents: [{ role: 'user', parts: [{ text: buildPostcardUserPrompt(card) }] }],
-      generationConfig: { temperature: 0.88, maxOutputTokens: 200, thinkingConfig: { thinkingBudget: 0 } }
-    })
-  });
-  if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e?.error?.message || `API Error ${res.status}`); }
-  const data = await res.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
+  // callText joins every non-thought part and throws on an empty answer,
+  // so a blank or cut-off postcard is never saved for the day.
+  return callText(buildPostcardSystemPrompt(entity), buildPostcardUserPrompt(card),
+    { temperature: 0.88, maxOutputTokens: 700, thinkingConfig: { thinkingBudget: 0 } });
 }
 
 export async function callGuess(entity, card) {

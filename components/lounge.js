@@ -211,7 +211,7 @@ function renderPostcardSection(el, entities, today) {
   el.innerHTML = `<div class="lounge-section-title">📮 โปสการ์ดวันนี้</div><div id="lounge-postcard-body"></div>`;
   const body = el.querySelector('#lounge-postcard-body');
 
-  if (cached?.date === today) {
+  if (cached?.date === today && cached.text?.trim()) {
     body.innerHTML = buildPostcardHTML(cached);
     return;
   }

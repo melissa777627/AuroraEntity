@@ -172,16 +172,18 @@ function collectEvents({ slot, cards, topic, allEntities, prevEpisodes, memory, 
   const fav = getFavoritism();
   if (fav?.scores?.length > 1 && fav.weekStart) {
     const sorted = [...fav.scores].sort((a, b) => b.score - a.score);
-    if (sorted[0].score > sorted[1].score) {
-      realEvents.push({ key: 'board', text: `บอร์ดลูกรักสัปดาห์นี้ ${name(sorted[0].entityId)} นำอยู่ (${sorted[0].score} คะแนน) ส่วน ${name(sorted[sorted.length - 1].entityId)} อยู่ท้าย — ถ้าคนเหล่านี้อยู่ในวง คนนำอาจโม้ คนท้ายอาจบ่น` });
+    // only news gets talked about: a new leader this week, once — not the standings every episode
+    const boardKey = `${fav.weekStart}:${sorted[0].entityId}`;
+    if (sorted[0].score > sorted[1].score && state.boardKey !== boardKey) {
+      realEvents.push({ key: 'board', boardKey, text: `บอร์ดลูกรักสัปดาห์นี้เพิ่งเปลี่ยนคนนำ: ตอนนี้ ${name(sorted[0].entityId)} นำอยู่ (${sorted[0].score} คะแนน) ส่วน ${name(sorted[sorted.length - 1].entityId)} อยู่ท้าย — พูดถึงแค่ประโยคสองประโยคถ้ามีคนเกี่ยวข้องอยู่ในวง ไม่ต้องเป็นเรื่องหลัก` });
     }
   }
   const poll = getDailyPoll();
-  if (poll?.date === todayBKK() && poll.entityVotes?.length) {
+  if (poll?.date === today && poll.entityVotes?.length && state.pollDate !== today) {
     const tally = {};
     [...poll.entityVotes.map(v => v.votedFor), poll.userVote].filter(Boolean).forEach(v => { tally[v] = (tally[v] || 0) + 1; });
     const top = Object.entries(tally).sort((a, b) => b[1] - a[1])[0];
-    if (top) realEvents.push({ key: 'poll', text: `วันนี้ศาลเตี้ยชี้ตัวถามว่า "${poll.question}" แล้ว ${top[0]} โดนชี้มากที่สุด — มีคนหยิบมาแซวหรือบ่น` });
+    if (top) realEvents.push({ key: 'poll', text: `วันนี้ศาลเตี้ยชี้ตัวถามว่า "${poll.question}" แล้ว ${top[0]} โดนชี้มากที่สุด — มีคนแซวสั้นๆ ไม่ต้องเป็นเรื่องหลัก` });
   }
 
   // 🎂 a real anniversary with keeper (first chat) — 1 month, 100 days, and every 100 after
@@ -197,7 +199,9 @@ function collectEvents({ slot, cards, topic, allEntities, prevEpisodes, memory, 
   }
 
   const picked = cardEvents.slice(0, MAX_EVENTS);
-  const pool = shuffle(realEvents);
+  // board + poll are side chatter: at most one of them per episode, and it never pushes out real news
+  const chatter = shuffle(realEvents.filter(e => e.key === 'board' || e.key === 'poll')).slice(0, 1);
+  const pool = [...shuffle(realEvents.filter(e => e.key !== 'board' && e.key !== 'poll')), ...chatter];
   while (picked.length < MAX_EVENTS && pool.length) picked.push(pool.shift());
   return picked;
 }
@@ -249,6 +253,8 @@ async function generateEpisode(slot, allEntities, cardsPool, prevEpisodes = []) 
   const next = { ...state };
   events.forEach(e => {
     if (e.key === 'listener') next.listenerDate = todayBKK();
+    if (e.boardKey) next.boardKey = e.boardKey;
+    if (e.key === 'poll') next.pollDate = todayBKK();
     if (e.signId) next.usedSigns = [...(next.usedSigns || []), e.signId].slice(-30);
     if (e.annivKey) next.anniv = [...(next.anniv || []), e.annivKey].slice(-30);
   });
